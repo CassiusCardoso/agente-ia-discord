@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agente IA Discord & Certificação Oracle — Master Roadmap & Deep Dive</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdf4',
+              100: '#dcfce7',
+              400: '#4ade80',
+              500: '#22c55e',
+              600: '#16a34a',
+              700: '#15803d',
+            },
+            oracle: {
+              500: '#f80000',
+              600: '#c70000',
+            },
+            dark: {
+              900: '#0b0f17',
+              800: '#111827',
+              700: '#1f2937',
+              600: '#374151',
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'Fira Code', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Google Fonts & Lucide Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass {
+      background: rgba(17, 24, 39, 0.7);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .glass-card {
+      background: rgba(31, 41, 55, 0.5);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .glass-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(34, 197, 94, 0.3);
+      box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.5);
+    }
+    .glow-green {
+      box-shadow: 0 0 35px -5px rgba(34, 197, 94, 0.25);
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #111827;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #374151;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-dark-900 text-gray-100 min-h-screen custom-scrollbar antialiased">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-50 glass border-b border-gray-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-emerald-400 flex items-center justify-center shadow-lg shadow-brand-500/20">
+          <i data-lucide="bot" class="w-6 h-6 text-dark-900 stroke-[2.5]"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-white flex items-center gap-2">
+            Agente IA Corporativo
+            <span class="text-xs px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-400 font-mono border border-brand-500/30">v1.2 ReAct</span>
+          </h1>
+          <p class="text-xs text-gray-400">Preparação Prática Certificação Oracle Agentic AI</p>
+        </div>
+      </div>
+
+      <!-- Action & Links -->
+      <div class="flex items-center space-x-3">
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-gray-800/80 border border-gray-700 text-xs">
+          <span class="w-2 h-2 rounded-full bg-brand-400 animate-pulse"></span>
+          <span class="text-gray-300 font-medium">Fases 1 a 4 Ativas</span>
+        </div>
+        <button onclick="window.open('file:///C:/Users/UsuarioPc/source/repos/agente-discord', '_blank')" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-xs font-medium text-gray-200 transition">
+          <i data-lucide="folder-code" class="w-3.5 h-3.5"></i>
+          <span>Repositório</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO SECTION -->
+  <section class="relative overflow-hidden py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+    <div class="relative z-10">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-500/30 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-4">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+        Painel Interativo de Aprendizado & Execução
+      </div>
+      <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white mb-4">
+        Do Código ao Exame: <span class="bg-gradient-to-r from-emerald-400 to-teal-200 bg-clip-text text-transparent">Agentic AI na Prática</span>
+      </h1>
+      <p class="text-base sm:text-lg text-gray-300 max-w-3xl leading-relaxed mb-6">
+        Eliminando aulas teóricas e tediosas em inglês através da construção de um agente autônomo com RAG, Tool Use, LangGraph e Streaming em tempo real.
+      </p>
+
+      <!-- PROGRESS COUNTER CARDS -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
+            <span>Progresso Geral</span>
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+          </div>
+          <div class="text-2xl font-bold text-white font-mono">83%</div>
+          <div class="w-full bg-gray-700 h-1.5 rounded-full mt-2 overflow-hidden">
+            <div class="bg-emerald-500 h-full rounded-full" style="width: 83%"></div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
+            <span>Testes Unitários</span>
+            <i data-lucide="shield-check" class="w-4 h-4 text-brand-400"></i>
+          </div>
+          <div class="text-2xl font-bold text-brand-400 font-mono">13 / 13</div>
+          <p class="text-[11px] text-gray-400 mt-1">100% de sucesso (Pytest)</p>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
+            <span>Latência Média (TTFT)</span>
+            <i data-lucide="zap" class="w-4 h-4 text-yellow-400"></i>
+          </div>
+          <div class="text-2xl font-bold text-yellow-400 font-mono">~300ms</div>
+          <p class="text-[11px] text-gray-400 mt-1">Com streaming ativo</p>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4">
+          <div class="flex items-center justify-between text-gray-400 text-xs mb-1">
+            <span>Embeddings</span>
+            <i data-lucide="database" class="w-4 h-4 text-blue-400"></i>
+          </div>
+          <div class="text-2xl font-bold text-blue-400 font-mono">3.072 D</div>
+          <p class="text-[11px] text-gray-400 mt-1">gemini-embedding-001</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- NAVIGATION TABS -->
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-gray-800">
+    <nav class="flex space-x-2 sm:space-x-8 overflow-x-auto pb-px" id="tab-nav">
+      <button onclick="switchTab('roadmap')" id="tab-btn-roadmap" class="tab-btn active border-b-2 border-brand-500 text-brand-400 py-3 px-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="map" class="w-4 h-4"></i>
+        1. Roadmap das Fases
+      </button>
+      <button onclick="switchTab('deepdive')" id="tab-btn-deepdive" class="tab-btn border-b-2 border-transparent text-gray-400 hover:text-gray-200 py-3 px-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="brain" class="w-4 h-4"></i>
+        2. Deep Dive Conceitual (Oracle)
+      </button>
+      <button onclick="switchTab('architecture')" id="tab-btn-architecture" class="tab-btn border-b-2 border-transparent text-gray-400 hover:text-gray-200 py-3 px-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="network" class="w-4 h-4"></i>
+        3. Arquitetura do Sistema
+      </button>
+      <button onclick="switchTab('quiz')" id="tab-btn-quiz" class="tab-btn border-b-2 border-transparent text-gray-400 hover:text-gray-200 py-3 px-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="help-circle" class="w-4 h-4"></i>
+        4. Simulado Oracle Interativo
+      </button>
+      <button onclick="switchTab('terminal')" id="tab-btn-terminal" class="tab-btn border-b-2 border-transparent text-gray-400 hover:text-gray-200 py-3 px-2 text-sm font-semibold flex items-center gap-2 whitespace-nowrap">
+        <i data-lucide="terminal" class="w-4 h-4"></i>
+        5. Simulador do Agente
+      </button>
+    </nav>
+  </div>
+
+  <!-- TAB CONTENT CONTAINER -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+    <!-- TAB 1: ROADMAP -->
+    <section id="tab-roadmap" class="tab-content block space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-xl font-bold text-white">Linha do Tempo de Desenvolvimento</h2>
+          <p class="text-sm text-gray-400">Cada fase conecta código Python real aos domínios da prova OCI Agentic AI.</p>
+        </div>
+      </div>
+
+      <div class="relative border-l-2 border-gray-800 ml-4 pl-6 space-y-8">
+        
+        <!-- FASE 1 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-emerald-500 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="check" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">Fase 01 — Concluída</span>
+                <h3 class="text-lg font-bold text-white">Fundações do LLM & Setup Agnóstico</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">src/core/llm_factory.py</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Configuração do ambiente Python 3.14, parametrização centralizada com Pydantic Settings e fábrica que permite alternar dinamicamente entre Gemini, Claude e OpenAI sem alterar a lógica do agente.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Temperature (0.2)</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Context Window</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Top-p / Top-k Sampling</span>
+              <span class="px-2.5 py-1 rounded-md bg-emerald-950/60 text-emerald-400 border border-emerald-800">Prova: OCI LLM Inference Foundations</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FASE 2 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-emerald-500 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="check" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">Fase 02 — Concluída</span>
+                <h3 class="text-lg font-bold text-white">RAG & Banco Vetorial (Knowledge Base)</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">src/rag/</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Implementação de fatiamento de texto recursivo (`RecursiveCharacterTextSplitter`) com overlap de 50 caracteres para preservar coerência de fronteiras, vetorização com `gemini-embedding-001` (3.072D) e indexação no ChromaDB.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Chunk Overlap</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Cosine Similarity</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Groundedness & Anti-alucinação</span>
+              <span class="px-2.5 py-1 rounded-md bg-emerald-950/60 text-emerald-400 border border-emerald-800">Prova: OCI Search with OpenSearch / Vector DBs</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FASE 3 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-emerald-500 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="check" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">Fase 03 — Concluída</span>
+                <h3 class="text-lg font-bold text-white">Tool Use & Padrão ReAct (Jira + Políticas)</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">src/agent/graph.py & src/tools/</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Construção do agente autônomo baseado em grafo de estados (LangGraph). O modelo não executa APIs diretamente: ele infere os argumentos e emite um JSON de chamada; o runtime intercepta com segurança e devolve a observação.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Thought ➔ Action ➔ Observation</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Function Calling</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 State Memory (MemorySaver)</span>
+              <span class="px-2.5 py-1 rounded-md bg-emerald-950/60 text-emerald-400 border border-emerald-800">Prova: Agentic Frameworks & Tool Dispatching</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FASE 4 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-emerald-500 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="check" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">Fase 04 — Concluída</span>
+                <h3 class="text-lg font-bold text-white">Otimização de Latência & Streaming de Tokens</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">src/agent/cli.py</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Solução para o tempo de resposta em fluxos multi-hop: migração de chamadas bloqueantes (`invoke`) para streaming contínuo de eventos (`stream`), reduzindo o Time to First Token (TTFT) de 5s para ~300ms.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Time to First Token (TTFT)</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Server-Sent Events</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Eventos de Tool Hook</span>
+              <span class="px-2.5 py-1 rounded-md bg-emerald-950/60 text-emerald-400 border border-emerald-800">Prova: Performance, Latency & Inference Serving</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FASE 5 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-emerald-500 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="check" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-emerald-500">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold uppercase">Fase 05 — Concluída</span>
+                <h3 class="text-lg font-bold text-white">Interface Discord Bot & Threads com Histórico</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">src/bot/discord_client.py</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Criação do bot assíncrono em `discord.py`. Escuta menções `@Agent`, abre uma thread dedicada no canal e mapeia o ID da thread do Discord ao `thread_id` da memória do LangGraph, garantindo conversas contínuas e isoladas.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Async I/O (asyncio)</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Session Management</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Rate Limiting</span>
+              <span class="px-2.5 py-1 rounded-md bg-yellow-950/60 text-yellow-400 border border-yellow-800">Prova: Multi-user Sessions & State Persistence</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- FASE 6 -->
+        <div class="relative group">
+          <div class="absolute -left-[35px] top-1.5 w-6 h-6 rounded-full bg-gray-600 border-4 border-dark-900 flex items-center justify-center">
+            <i data-lucide="cloud" class="w-3 h-3 text-dark-900 stroke-[3]"></i>
+          </div>
+          <div class="glass-card rounded-2xl p-5 border-l-4 border-l-gray-600">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-mono px-2 py-0.5 rounded bg-gray-800 text-gray-400 font-bold uppercase">Fase 06 — Futuro</span>
+                <h3 class="text-lg font-bold text-white">Nuvem, Guardrails de Segurança & Avaliação</h3>
+              </div>
+              <span class="text-xs text-gray-400 font-mono">Supabase pgvector & Cloud Deploy</span>
+            </div>
+            <p class="text-sm text-gray-300 mb-3">
+              Migração do banco vetorial local para Supabase (PostgreSQL + pgvector), implementação de guardrails para moderação de conteúdo sensível e deploy em servidor em nuvem (Render/Fly.io) rodando 24 horas por dia.
+            </p>
+            <div class="flex flex-wrap gap-2 text-xs">
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Content Moderation</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 RAG Triad (Context, Groundedness, Answer)</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-300 border border-gray-700">📌 Cloud Deployment</span>
+              <span class="px-2.5 py-1 rounded-md bg-gray-800 text-gray-400 border border-gray-700">Prova: OCI Guardrails, Safety & Evaluation</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- TAB 2: DEEP DIVE -->
+    <section id="tab-deepdive" class="tab-content hidden space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-xl font-bold text-white">Deep Dive Técnico: Os 6 Pilares da Certificação</h2>
+          <p class="text-sm text-gray-400">Clique nos cards para expandir a explicação, trechos de código e dicas de prova.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        
+        <!-- CARD 1 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">1</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Parâmetros de Inferência</h3>
+              <p class="text-xs text-gray-400">Temperature, Top-p, Context Window</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            A temperatura (0.0 a 2.0) achata ou estica a curva softmax na saída do transformer. No suporte corporativo e RAG usamos <strong>0.2</strong> para obrigar o modelo a ser determinístico e fiel às políticas.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-emerald-400 mb-3 border border-gray-800">
+            default_temperature: float = 0.2<br/>
+            max_output_tokens: int = 2048
+          </div>
+          <div class="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-900/60 text-[11px] text-emerald-300">
+            <strong>🎯 Na Prova:</strong> Se o agente inventar respostas que não estão no manual, a ação recomendada é <em>diminuir a temperatura</em>.
+          </div>
+        </div>
+
+        <!-- CARD 2 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold">2</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Chunking & Overlap</h3>
+              <p class="text-xs text-gray-400">Fatiamento Semântico e Fronteiras</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            Documentos são divididos em pedaços de 400 caracteres com 50 caracteres de sobreposição. Isso impede que regras importantes sejam cortadas no meio de uma frase na borda do chunk.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-blue-400 mb-3 border border-gray-800">
+            RecursiveCharacterTextSplitter(<br/>
+            &nbsp;&nbsp;chunk_size=400, chunk_overlap=50<br/>
+            )
+          </div>
+          <div class="p-2.5 rounded-lg bg-blue-950/40 border border-blue-900/60 text-[11px] text-blue-300">
+            <strong>🎯 Na Prova:</strong> O overlap serve para <em>manter continuidade de contexto</em> entre fragmentos adjacentes.
+          </div>
+        </div>
+
+        <!-- CARD 3 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold">3</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Embeddings & Cosseno</h3>
+              <p class="text-xs text-gray-400">3.072 Dimensões & Proximidade</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            Textos são convertidos em vetores no hiperespaço. A busca semântica calcula a Similaridade de Cosseno entre o vetor da pergunta e os vetores armazenados no ChromaDB.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-purple-400 mb-3 border border-gray-800">
+            cos(θ) = (A · B) / (||A|| * ||B||)<br/>
+            store.similarity_search(query, k=2)
+          </div>
+          <div class="p-2.5 rounded-lg bg-purple-950/40 border border-purple-900/60 text-[11px] text-purple-300">
+            <strong>🎯 Na Prova:</strong> O cosseno mede o <em>ângulo</em> (direção do significado), independentemente do tamanho do texto.
+          </div>
+        </div>
+
+        <!-- CARD 4 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-yellow-500/20 text-yellow-400 flex items-center justify-center font-bold">4</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Padrão ReAct & Tool Use</h3>
+              <p class="text-xs text-gray-400">Thought ➔ Action ➔ Observation</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            O LLM opera em loop: ele não acessa APIs diretamente por segurança. Ele devolve uma chamada JSON estruturada que o LangGraph executa e devolve o retorno factual como observação.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-yellow-400 mb-3 border border-gray-800">
+            {"name": "consultar_status_jira",<br/>
+            &nbsp;"arguments": {"chave": "LORENA-101"}}
+          </div>
+          <div class="p-2.5 rounded-lg bg-yellow-950/40 border border-yellow-900/60 text-[11px] text-yellow-300">
+            <strong>🎯 Na Prova:</strong> Em Function Calling, o modelo <em>apenas infere argumentos</em>; quem executa é a aplicação cliente.
+          </div>
+        </div>
+
+        <!-- CARD 5 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-400 flex items-center justify-center font-bold">5</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Memória & State Graph</h3>
+              <p class="text-xs text-gray-400">Checkpointer & Thread ID</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            Modelos de linguagem são stateless por padrão. O LangGraph preserva o histórico de mensagens por meio de um `thread_id` gravado no `MemorySaver`, permitindo diálogos contínuos.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-pink-400 mb-3 border border-gray-800">
+            config = {"configurable":<br/>
+            &nbsp;&nbsp;{"thread_id": "terminal_user_1"}}
+          </div>
+          <div class="p-2.5 rounded-lg bg-pink-950/40 border border-pink-900/60 text-[11px] text-pink-300">
+            <strong>🎯 Na Prova:</strong> Conversas multi-turn requerem injeção do buffer de mensagens ou checkpointer persistente.
+          </div>
+        </div>
+
+        <!-- CARD 6 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800">
+          <div class="flex items-center gap-3 mb-3">
+            <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">6</div>
+            <div>
+              <h3 class="text-base font-bold text-white">Latência & TTFT</h3>
+              <p class="text-xs text-gray-400">Time to First Token & Streaming</p>
+            </div>
+          </div>
+          <p class="text-xs text-gray-300 leading-relaxed mb-3">
+            Agentes ReAct fazem múltiplos saltos HTTP em sequência. O streaming de tokens descarrega palavras imediatamente conforme são inferidas, reduzindo o tempo de percepção para centenas de milissegundos.
+          </p>
+          <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-emerald-400 mb-3 border border-gray-800">
+            for chunk in agent.stream(...,<br/>
+            &nbsp;&nbsp;stream_mode="messages"):<br/>
+            &nbsp;&nbsp;sys.stdout.write(chunk.content)
+          </div>
+          <div class="p-2.5 rounded-lg bg-emerald-950/40 border border-emerald-900/60 text-[11px] text-emerald-300">
+            <strong>🎯 Na Prova:</strong> Para melhorar a experiência do usuário em inferências longas, utilize <em>Token Streaming</em>.
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- TAB 3: ARCHITECTURE -->
+    <section id="tab-architecture" class="tab-content hidden space-y-6">
+      <div class="glass-card rounded-2xl p-6 border border-gray-800">
+        <h2 class="text-xl font-bold text-white mb-2">Fluxo de Execução da Consulta (ReAct Loop)</h2>
+        <p class="text-sm text-gray-400 mb-6">Veja como a pergunta sobre "LORENA-101" percorre todo o ecossistema até chegar na sua tela.</p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
+          <div class="p-4 rounded-xl bg-dark-900 border border-gray-800 flex flex-col justify-between">
+            <div>
+              <span class="text-xs font-mono text-emerald-400 font-bold">ETAPA 1</span>
+              <h4 class="text-sm font-bold text-white mt-1">Pergunta do Usuário</h4>
+              <p class="text-xs text-gray-400 mt-2">"Qual o status da issue LORENA-101?" entra via CLI ou Discord.</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-gray-500 font-mono">Stream inicial aberto</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-dark-900 border border-gray-800 flex flex-col justify-between">
+            <div>
+              <span class="text-xs font-mono text-yellow-400 font-bold">ETAPA 2 (Salto 1)</span>
+              <h4 class="text-sm font-bold text-white mt-1">Decisão de Ferramenta</h4>
+              <p class="text-xs text-gray-400 mt-2">Gemini 3.6 Flash avalia o prompt e decide chamar `consultar_status_jira`.</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-yellow-500 font-mono">⏱️ Decorrido: ~1.2s</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-dark-900 border border-gray-800 flex flex-col justify-between">
+            <div>
+              <span class="text-xs font-mono text-blue-400 font-bold">ETAPA 3</span>
+              <h4 class="text-sm font-bold text-white mt-1">Execução Local</h4>
+              <p class="text-xs text-gray-400 mt-2">Python busca nos dados do Jira e retorna: "Status: Em Progresso".</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-blue-500 font-mono">Execução local: &lt;10ms</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-dark-900 border border-gray-800 flex flex-col justify-between">
+            <div>
+              <span class="text-xs font-mono text-emerald-400 font-bold">ETAPA 4 (Salto 2)</span>
+              <h4 class="text-sm font-bold text-white mt-1">Síntese & Streaming</h4>
+              <p class="text-xs text-gray-400 mt-2">Gemini redige a resposta final formatada em Markdown com saída ao vivo.</p>
+            </div>
+            <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-emerald-500 font-mono">⏱️ Tempo Total: ~5.3s</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: QUIZ INTERATIVO -->
+    <section id="tab-quiz" class="tab-content hidden space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-xl font-bold text-white">Simulado Oracle Agentic AI (4 Questões Rápidas)</h2>
+          <p class="text-sm text-gray-400">Teste seus conhecimentos com questões no formato exato da certificação.</p>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <!-- QUESTÃO 1 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800" id="q1-card">
+          <span class="text-xs font-mono text-brand-400 uppercase font-bold">Questão 1 de 4 • Latência</span>
+          <h4 class="text-base font-semibold text-white mt-2 mb-3">
+            Em uma aplicação corporativa com agentes baseados em ReAct e Tool Calling, qual técnica deve ser utilizada para minimizar a latência percebida pelo usuário final sem alterar o tempo de inferência do modelo?
+          </h4>
+          <div class="space-y-2 text-sm">
+            <button onclick="checkAnswer(1, 'A', false)" class="q1-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>A) Aumentar a temperatura do modelo para 1.0</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(1, 'B', true)" class="q1-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>B) Implementar Token Streaming (Server-Sent Events)</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(1, 'C', false)" class="q1-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>C) Diminuir o chunk overlap dos documentos na base vetorial</span>
+              <span class="indicator"></span>
+            </button>
+          </div>
+          <div id="q1-feedback" class="hidden mt-4 p-3 rounded-xl text-xs font-mono"></div>
+        </div>
+
+        <!-- QUESTÃO 2 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800" id="q2-card">
+          <span class="text-xs font-mono text-brand-400 uppercase font-bold">Questão 2 de 4 • RAG vs Fine-Tuning</span>
+          <h4 class="text-base font-semibold text-white mt-2 mb-3">
+            Uma empresa atualiza sua política de benefícios semanalmente. Qual a abordagem recomendada no OCI Generative AI para garantir que o assistente responda com os dados mais recentes sem custo contínuo de retreinamento?
+          </h4>
+          <div class="space-y-2 text-sm">
+            <button onclick="checkAnswer(2, 'A', false)" class="q2-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>A) Executar Fine-Tuning supervisionado com LoRA a cada semana</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(2, 'B', true)" class="q2-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>B) RAG (Retrieval-Augmented Generation) com indexação em Vector DB</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(2, 'C', false)" class="q2-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>C) Aumentar o context window do modelo para 1 milhão de tokens</span>
+              <span class="indicator"></span>
+            </button>
+          </div>
+          <div id="q2-feedback" class="hidden mt-4 p-3 rounded-xl text-xs font-mono"></div>
+        </div>
+
+        <!-- QUESTÃO 3 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800" id="q3-card">
+          <span class="text-xs font-mono text-brand-400 uppercase font-bold">Questão 3 de 4 • Chunk Overlap</span>
+          <h4 class="text-base font-semibold text-white mt-2 mb-3">
+            Qual é a finalidade principal do parâmetro "Chunk Overlap" durante o processo de fatiamento de documentos para bases de conhecimento?
+          </h4>
+          <div class="space-y-2 text-sm">
+            <button onclick="checkAnswer(3, 'A', false)" class="q3-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>A) Reduzir o número total de vetores armazenados no banco vetorial</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(3, 'B', false)" class="q3-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>B) Acelerar o cálculo da similaridade de cosseno</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(3, 'C', true)" class="q3-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>C) Evitar quebra semântica e perda de contexto nas fronteiras dos fragmentos</span>
+              <span class="indicator"></span>
+            </button>
+          </div>
+          <div id="q3-feedback" class="hidden mt-4 p-3 rounded-xl text-xs font-mono"></div>
+        </div>
+
+        <!-- QUESTÃO 4 -->
+        <div class="glass-card rounded-2xl p-5 border border-gray-800" id="q4-card">
+          <span class="text-xs font-mono text-brand-400 uppercase font-bold">Questão 4 de 4 • Padrão ReAct</span>
+          <h4 class="text-base font-semibold text-white mt-2 mb-3">
+            No padrão arquitetural ReAct (Reasoning + Acting), qual é o papel exato do Large Language Model durante uma chamada de ferramenta (Tool Use)?
+          </h4>
+          <div class="space-y-2 text-sm">
+            <button onclick="checkAnswer(4, 'A', false)" class="q4-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>A) Executar conexões de rede e protocolos REST diretamente</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(4, 'B', true)" class="q4-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>B) Inferir os argumentos necessários e emitir o schema estruturado da chamada</span>
+              <span class="indicator"></span>
+            </button>
+            <button onclick="checkAnswer(4, 'C', false)" class="q4-opt w-full text-left p-3 rounded-xl bg-dark-900 hover:bg-gray-800 border border-gray-800 transition flex items-center justify-between">
+              <span>C) Compilar o código Python em bytecode antes da execução</span>
+              <span class="indicator"></span>
+            </button>
+          </div>
+          <div id="q4-feedback" class="hidden mt-4 p-3 rounded-xl text-xs font-mono"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: SIMULADOR TERMINAL -->
+    <section id="tab-terminal" class="tab-content hidden space-y-6">
+      <div class="glass-card rounded-2xl p-5 border border-gray-800">
+        <div class="flex items-center justify-between mb-4 border-b border-gray-800 pb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-3 h-3 rounded-full bg-red-500"></div>
+            <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+            <div class="w-3 h-3 rounded-full bg-green-500"></div>
+            <span class="text-xs text-gray-400 font-mono ml-2">powershell — agente-discord (Streaming Interativo)</span>
+          </div>
+          <span class="text-xs px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono">Conectado ao Gemini 3.6</span>
+        </div>
+
+        <!-- Terminal Output Mockup -->
+        <div class="font-mono text-xs text-gray-300 space-y-3 bg-dark-900 p-4 rounded-xl border border-gray-800">
+          <p class="text-gray-500">UsuarioPc@DESKTOP-B6H43MD  cd C:\Users\UsuarioPc\source\repos\agente-discord</p>
+          <p class="text-gray-500">UsuarioPc@DESKTOP-B6H43MD  .\venv\Scripts\python.exe -m src.agent.cli</p>
+          <p class="text-emerald-400">============================================================<br/>🤖 Assistente IA Corporativo (LangGraph ReAct) — Terminal<br/>============================================================<br/>Base de conhecimento inicializada: 5 fragmentos indexados.<br/>✅ Agente pronto com Streaming ativo!</p>
+          <hr class="border-gray-800"/>
+          <p><span class="text-cyan-400">Você &gt;</span> Qual o status da issue lorena-101?</p>
+          <p class="text-yellow-400">🔧 [Executando ferramenta: consultar_status_jira...]</p>
+          <p class="text-emerald-300">
+            <span class="text-white font-bold">Agente &gt;</span> A issue <strong>LORENA-101</strong> encontra-se atualmente com o status <strong>Em Progresso (In Progress)</strong>.<br/><br/>
+            Confira os detalhes da tarefa:<br/>
+            - <strong>Título:</strong> Desenvolvimento do Agente Discord para suporte corporativo<br/>
+            - <strong>Status:</strong> Em Progresso<br/>
+            - <strong>Responsável:</strong> Desenvolvedor IA<br/>
+            - <strong>Sprint:</strong> Sprint 3 - Q3 2026<br/>
+            - <strong>Prioridade:</strong> Alta
+          </p>
+          <p class="text-gray-500">⏱️ [Tempo total: 5.37s]</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- JAVASCRIPT LOGIC -->
+  <script>
+    // Initialize Lucide Icons
+    lucide.createIcons();
+
+    // Tab Switching Function
+    function switchTab(tabId) {
+      // Hide all contents
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('block'));
+
+      // Remove active states from buttons
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('border-brand-500', 'text-brand-400', 'active');
+        btn.classList.add('border-transparent', 'text-gray-400');
+      });
+
+      // Show selected content
+      const targetContent = document.getElementById('tab-' + tabId);
+      if (targetContent) {
+        targetContent.classList.remove('hidden');
+        targetContent.classList.add('block');
+      }
+
+      // Activate selected button
+      const targetBtn = document.getElementById('tab-btn-' + tabId);
+      if (targetBtn) {
+        targetBtn.classList.remove('border-transparent', 'text-gray-400');
+        targetBtn.classList.add('border-brand-500', 'text-brand-400', 'active');
+      }
+
+      // Refresh icons if needed
+      lucide.createIcons();
+    }
+
+    // Quiz Checking Logic
+    const feedbackData = {
+      1: {
+        correct: "✅ Correto! O Token Streaming não muda o tempo físico do modelo, mas reduz o TTFT (Time to First Token) para centenas de milissegundos, dando a sensação de resposta instantânea.",
+        wrong: "❌ Incorreto. O Token Streaming é o padrão da indústria para eliminar a percepção de espera."
+      },
+      2: {
+        correct: "✅ Correto! RAG é a abordagem ideal para dados voláteis que mudam com frequência, pois só requer atualizar os documentos e vetores no banco, sem custos de treinamento.",
+        wrong: "❌ Incorreto. Fine-Tuning para dados dinâmicos semanais é inviável pelo alto custo e tempo de retreinamento."
+      },
+      3: {
+        correct: "✅ Correto! O Chunk Overlap garante que uma frase importante que caia na divisa entre dois fragmentos não perca sua semântica ou fique incompleta.",
+        wrong: "❌ Incorreto. O overlap serve especificamente para preservar continuidade de contexto nas fronteiras de corte."
+      },
+      4: {
+        correct: "✅ Correto! O LLM apenas lê o prompt e decide os argumentos emitindo JSON. A aplicação cliente (LangGraph) é quem faz a execução com segurança.",
+        wrong: "❌ Incorreto. Por segurança, LLMs não fazem chamadas de rede ou executam código no servidor diretamente."
+      }
+    };
+
+    function checkAnswer(qNum, choice, isCorrect) {
+      const card = document.getElementById('q' + qNum + '-card');
+      const feedback = document.getElementById('q' + qNum + '-feedback');
+      const buttons = card.querySelectorAll('.q' + qNum + '-opt');
+
+      buttons.forEach(btn => {
+        btn.disabled = true;
+        btn.classList.remove('hover:bg-gray-800');
+      });
+
+      feedback.classList.remove('hidden');
+
+      if (isCorrect) {
+        feedback.className = "mt-4 p-3 rounded-xl text-xs font-mono bg-emerald-950/80 border border-emerald-500/50 text-emerald-300";
+        feedback.innerHTML = feedbackData[qNum].correct;
+      } else {
+        feedback.className = "mt-4 p-3 rounded-xl text-xs font-mono bg-red-950/80 border border-red-500/50 text-red-300";
+        feedback.innerHTML = feedbackData[qNum].wrong;
+      }
+    }
+  </script>
+</body>
+</html>

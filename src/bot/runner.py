@@ -1,0 +1,57 @@
+"""Script principal para inicialização e execução do Bot Discord + Servidor Web (Render)."""
+
+import os
+import sys
+import asyncio
+from src.config import settings
+from src.bot.discord_client import build_discord_bot
+from src.bot.web_server import start_web_server
+from src.rag.vector_store import PolicyVectorStore
+
+
+def setup_knowledge_base():
+    """Garante que as políticas estejam indexadas no banco vetorial."""
+    policy_file = os.path.join("data", "raw_policies", "politica_trabalho_remoto.md")
+    if os.path.exists(policy_file):
+        store = PolicyVectorStore()
+        count = store.ingest_file(policy_file)
+        print(f"Base de conhecimento validada: {count} fragmentos indexados.")
+
+
+async def run_services():
+    token = settings.discord_bot_token
+    if not token or token == "seu_token_discord_aqui":
+        print("\n❌ ERRO: DISCORD_BOT_TOKEN não configurado!")
+        print("Por favor, edite o arquivo .env e insira o token do seu bot obtido em:")
+        print("👉 https://discord.com/developers/applications\n")
+        sys.exit(1)
+
+    print("Inicializando base de conhecimento...")
+    setup_knowledge_base()
+
+    # Porta HTTP do Render (Render injeta a variável PORT automaticamente)
+    port = int(os.environ.get("PORT", 8080))
+    web_runner = await start_web_server(port=port)
+
+    bot = build_discord_bot()
+    print("Conectando ao gateway do Discord...")
+    try:
+        await bot.start(token)
+    except KeyboardInterrupt:
+        print("\nEncerrando serviços...")
+    finally:
+        await web_runner.cleanup()
+
+
+def main():
+    print("=" * 60)
+    print("🤖 Inicializando Agente IA Corporativo (Discord Bot + Health Server)")
+    print("=" * 60)
+    try:
+        asyncio.run(run_services())
+    except KeyboardInterrupt:
+        print("\nAplicação finalizada pelo usuário.")
+
+
+if __name__ == "__main__":
+    main()

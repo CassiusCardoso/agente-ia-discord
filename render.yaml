@@ -1,0 +1,26 @@
+# Blueprint declarativo para deploy 24/7 no Render (Free Web Service)
+services:
+  - type: web
+    name: agente-ia-discord
+    runtime: python
+    region: ohio
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m src.bot.runner
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: DEFAULT_MODEL
+        value: gemini-3.1-flash-lite
+      - key: DEFAULT_TEMPERATURE
+        value: "0.2"
+      - key: MAX_OUTPUT_TOKENS
+        value: "2048"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DISCORD_BOT_TOKEN
+        sync: false
