@@ -10,12 +10,17 @@ from src.rag.vector_store import PolicyVectorStore
 
 
 def setup_knowledge_base():
-    """Garante que as políticas estejam indexadas no banco vetorial."""
-    policy_file = os.path.join("data", "raw_policies", "politica_trabalho_remoto.md")
-    if os.path.exists(policy_file):
-        store = PolicyVectorStore()
-        count = store.ingest_file(policy_file)
-        print(f"Base de conhecimento validada: {count} fragmentos indexados.")
+    """Garante que as políticas e documentos da ACME estejam indexados no banco vetorial."""
+    curated_dir = os.path.join("data", "curated_knowledge")
+    store = PolicyVectorStore()
+    if os.path.isdir(curated_dir):
+        count = store.ingest_directory(curated_dir)
+        print(f"Base de conhecimento curada indexada: {count} novos fragmentos adicionados ao ChromaDB.")
+    else:
+        policy_file = os.path.join("data", "raw_policies", "politica_trabalho_remoto.md")
+        if os.path.exists(policy_file):
+            count = store.ingest_file(policy_file)
+            print(f"Base de conhecimento validada: {count} fragmentos indexados.")
 
 
 async def run_services():

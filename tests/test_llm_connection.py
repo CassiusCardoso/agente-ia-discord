@@ -28,7 +28,13 @@ def test_get_llm_without_key_raises_informative_error():
 def test_llm_invocation():
     """Testa invocação real do Gemini quando a chave estiver disponível."""
     llm = get_llm()
-    response = llm.invoke("Responda apenas 'OK' em uma palavra.")
+    try:
+        response = llm.invoke("Responda apenas 'OK' em uma palavra.")
+    except Exception as e:
+        if "402" in str(e) or "prepayment credits" in str(e).lower():
+            pytest.skip("Créditos pré-pagos esgotados na chave do Gemini (HTTP 402)")
+        raise
+
     from src.core.llm_factory import format_message_content
     text = format_message_content(response.content)
     assert len(text.strip()) > 0

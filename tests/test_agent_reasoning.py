@@ -36,10 +36,16 @@ def test_agent_react_invocation():
     config = {"configurable": {"thread_id": "test_thread_01"}}
 
     # Pergunta que deve acionar a ferramenta do Jira
-    response = agent.invoke(
-        {"messages": [("user", "Qual é o status da tarefa LORENA-101 no Jira?")]},
-        config=config
-    )
+    try:
+        response = agent.invoke(
+            {"messages": [("user", "Qual é o status da tarefa LORENA-101 no Jira?")]},
+            config=config
+        )
+    except Exception as e:
+        if "402" in str(e) or "prepayment credits" in str(e).lower():
+            pytest.skip("Créditos pré-pagos esgotados na chave do Gemini (HTTP 402)")
+        raise
+
     from src.core.llm_factory import format_message_content
     last_message = format_message_content(response["messages"][-1].content)
     assert "LORENA-101" in last_message or "Progresso" in last_message
