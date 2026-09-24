@@ -20,9 +20,9 @@ class Settings(BaseSettings):
     anthropic_api_key: Optional[str] = Field(default=None, alias="ANTHROPIC_API_KEY")
     
     # Parâmetros de Inferência (Conceitos OCI / Oracle)
-    default_model: str = Field(default="gemini-3.1-flash-lite")
-    default_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
-    max_output_tokens: int = Field(default=2048, ge=1)
+    default_model: str = Field(default="gemini-2.5-flash", alias="DEFAULT_MODEL")
+    default_temperature: float = Field(default=0.2, ge=0.0, le=2.0, alias="DEFAULT_TEMPERATURE")
+    max_output_tokens: int = Field(default=2048, ge=1, alias="MAX_OUTPUT_TOKENS")
     
     # Discord
     discord_bot_token: Optional[str] = Field(default=None, alias="DISCORD_BOT_TOKEN")
