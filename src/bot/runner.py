@@ -31,12 +31,12 @@ async def run_services():
         print("👉 https://discord.com/developers/applications\n")
         sys.exit(1)
 
-    print("Inicializando base de conhecimento...")
-    setup_knowledge_base()
-
-    # Porta HTTP do Render (Render injeta a variável PORT automaticamente)
+    # Porta HTTP do Render (Render injeta a variável PORT automaticamente - abre de imediato)
     port = int(os.environ.get("PORT", 8080))
     web_runner = await start_web_server(port=port)
+
+    print("Inicializando base de conhecimento...")
+    setup_knowledge_base()
 
     bot = build_discord_bot()
     print("Conectando ao gateway do Discord...")
