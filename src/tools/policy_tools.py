@@ -7,12 +7,13 @@ from src.rag.vector_store import PolicyVectorStore
 @tool
 def consultar_politicas_internas(query: str) -> str:
     """
-    Útil para consultar regras, benefícios, políticas de home office,
-    férias, ajuda de custo e equipamentos da empresa XYZ.
+    Útil para consultar regras, benefícios, diretrizes, plano de carreira,
+    metodologia de sprints, férias, banco de horas, cuidados com servidor e
+    políticas corporativas da empresa ACME.
     O argumento deve ser uma pergunta ou termos de busca em português.
     """
     store = PolicyVectorStore()
-    results = store.similarity_search(query, k=2)
+    results = store.similarity_search(query, k=3)
     
     if not results:
         return "Nenhum documento relevante encontrado sobre esse tópico."

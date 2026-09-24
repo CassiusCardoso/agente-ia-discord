@@ -35,8 +35,9 @@ async def run_services():
     port = int(os.environ.get("PORT", 8080))
     web_runner = await start_web_server(port=port)
 
-    print("Inicializando base de conhecimento...")
-    setup_knowledge_base()
+    # Inicia a verificação e indexação da base em thread assíncrona para não travar o loop de eventos
+    print("Iniciando verificação/indexação da base de conhecimento em background...")
+    kb_task = asyncio.create_task(asyncio.to_thread(setup_knowledge_base))
 
     bot = build_discord_bot()
     print("Conectando ao gateway do Discord...")
@@ -45,6 +46,8 @@ async def run_services():
     except KeyboardInterrupt:
         print("\nEncerrando serviços...")
     finally:
+        if not kb_task.done():
+            kb_task.cancel()
         await web_runner.cleanup()
 
 

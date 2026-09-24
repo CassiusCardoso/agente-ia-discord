@@ -14,10 +14,10 @@ __pycache__/
 .env
 .env.local
 
-# Banco de dados local / vetorial
-chroma_db/
+# Banco de dados local / vetorial (mantém chroma_db pré-indexado versionado)
+!chroma_db/
+!chroma_db/**
 *.db
-*.sqlite3
 
 # Logs
 *.log
