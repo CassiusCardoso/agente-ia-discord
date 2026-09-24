@@ -16,6 +16,7 @@ pypdf>=4.3.0
 
 # Bot & Web (Fases futuras)
 discord.py>=2.4.0
+aiohttp>=3.9.0
 fastapi>=0.115.0
 uvicorn>=0.30.0
 
