@@ -12,6 +12,7 @@ google-genai>=0.1.0
 
 # Vector Database & RAG
 chromadb>=0.5.0
+langchain-chroma>=0.1.0
 pypdf>=4.3.0
 
 # Bot & Web (Fases futuras)
