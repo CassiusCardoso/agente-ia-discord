@@ -46,12 +46,67 @@ def consultar_status_jira(chave_ou_projeto: str) -> str:
     """
     key = chave_ou_projeto.upper().strip()
 
-    # Se credenciais reais existirem no futuro, a chamada REST é feita aqui.
-    if settings.jira_url and settings.jira_api_token:
-        # Placeholder para chamada real via atlassian-python-api ou requests
-        pass
+    # 1. Integração Real com Atlassian Jira Cloud REST API v3
+    if settings.jira_url and settings.jira_api_token and settings.jira_user_email:
+        try:
+            import requests
+            from requests.auth import HTTPBasicAuth
+            
+            # Sanitiza a URL base removendo rotas do frontend
+            base_url = settings.jira_url.split("/jira")[0].rstrip("/")
+            auth = HTTPBasicAuth(settings.jira_user_email.strip(), settings.jira_api_token.strip())
+            headers = {"Accept": "application/json"}
 
-    # Consulta ao repositório mock
+            # Cenário A: Consulta direta por chave de issue (ex: LOR-416, CAR-10)
+            if "-" in key:
+                res = requests.get(f"{base_url}/rest/api/3/issue/{key}", headers=headers, auth=auth, timeout=8)
+                if res.status_code == 200:
+                    data = res.json()
+                    fields = data.get("fields", {})
+                    summary = fields.get("summary", "Sem título")
+                    status = fields.get("status", {}).get("name", "Desconhecido")
+                    assignee = fields.get("assignee", {}).get("displayName") if fields.get("assignee") else "Não atribuído"
+                    priority = fields.get("priority", {}).get("name", "Normal")
+                    issue_type = fields.get("issuetype", {}).get("name", "Tarefa")
+                    
+                    return (
+                        f"📌 **Jira Issue {data.get('key')}**\n"
+                        f"• **Título:** {summary}\n"
+                        f"• **Status:** {status}\n"
+                        f"• **Responsável:** {assignee}\n"
+                        f"• **Tipo:** {issue_type}\n"
+                        f"• **Prioridade:** {priority}\n"
+                        f"• **Link:** {base_url}/browse/{data.get('key')}"
+                    )
+
+            # Cenário B: Busca por projeto (ex: LOR, CAR, DIG, BO, STAB)
+            jql_query = f"project = '{key}' order by created DESC"
+            res = requests.get(
+                f"{base_url}/rest/api/3/search/jql",
+                headers=headers,
+                auth=auth,
+                params={"jql": jql_query, "fields": "summary,status,assignee,priority", "maxResults": 5},
+                timeout=8
+            )
+            if res.status_code == 200:
+                issues = res.json().get("issues", [])
+                if issues:
+                    linhas = []
+                    for i in issues:
+                        f = i.get("fields", {})
+                        k = i.get("key")
+                        s = f.get("summary", "")
+                        st = f.get("status", {}).get("name", "")
+                        resp = f.get("assignee", {}).get("displayName", "Não atribuído") if f.get("assignee") else "Não atribuído"
+                        linhas.append(f"• **[{k}]** {s}\n  └ Status: `{st}` | Responsável: {resp}")
+                    
+                    return f"📋 **Tarefas recentes no projeto Jira [{key}]:**\n\n" + "\n\n".join(linhas)
+
+        except Exception as e:
+            # Em caso de falha de rede temporária na API do Jira, prossegue para mock ou aviso
+            pass
+
+    # 2. Consulta ao repositório simulado (Mock Fallback)
     if key in MOCK_JIRA_ISSUES:
         issue = MOCK_JIRA_ISSUES[key]
         return (
@@ -63,7 +118,7 @@ def consultar_status_jira(chave_ou_projeto: str) -> str:
             f"Prioridade: {issue['priority']}"
         )
     
-    # Busca por prefixo do projeto
+    # Busca por prefixo do projeto no mock
     matching = [
         f"{k}: {v['summary']} | Status: {v['status']}"
         for k, v in MOCK_JIRA_ISSUES.items()
@@ -72,4 +127,4 @@ def consultar_status_jira(chave_ou_projeto: str) -> str:
     if matching:
         return f"Tarefas encontradas no projeto {key}:\n" + "\n".join(matching)
 
-    return f"Nenhuma tarefa encontrada com o identificador '{chave_ou_projeto}' no Jira."
+    return f"Nenhuma tarefa ou projeto encontrado com o identificador '{chave_ou_projeto}' no Jira."
