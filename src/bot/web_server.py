@@ -302,23 +302,8 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     </main>
 
     <script>
-        async function loadMetrics() {
-            try {
-                const res = await fetch('/api/metrics');
-                if (res.ok) {
-                    const data = await res.json();
-                    const tel = data.telemetry || {};
-                    if (tel.latency_ms && tel.latency_ms.avg_ms > 0) {
-                        document.getElementById('val-latency').innerText = Math.round(tel.latency_ms.avg_ms) + ' ms';
-                        document.getElementById('val-p95').innerText = 'P95: ' + Math.round(tel.latency_ms.p95_ms) + ' ms';
-                    }
-                }
-            } catch(e) {}
-        }
-        loadMetrics();
-
         var chart = new ApexCharts(document.querySelector("#chart-models"), {
-            series: [95, 5],
+            series: [100, 0],
             labels: ['Groq LPU', 'Gemini Fallback'],
             chart: { type: 'donut', height: 260, background: 'transparent' },
             colors: ['#2563EB', '#60A5FA'],
@@ -327,6 +312,29 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             legend: { position: 'bottom' }
         });
         chart.render();
+
+        async function loadMetrics() {
+            try {
+                const res = await fetch('/api/metrics');
+                if (res.ok) {
+                    const data = await res.json();
+                    const tel = data.telemetry || {};
+                    const lat = tel.latency || tel.latency_ms || {};
+                    if (lat.avg_ms && lat.avg_ms > 0) {
+                        document.getElementById('val-latency').innerText = Math.round(lat.avg_ms) + ' ms';
+                        document.getElementById('val-p95').innerText = 'P95: ' + Math.round(lat.p95_ms) + ' ms';
+                    }
+                    const provs = tel.provider_distribution || {};
+                    const groqReq = provs.groq_requests || 0;
+                    const geminiReq = provs.gemini_requests || 0;
+                    if (groqReq + geminiReq > 0) {
+                        chart.updateSeries([groqReq, geminiReq]);
+                    }
+                }
+            } catch(e) {}
+        }
+        loadMetrics();
+        setInterval(loadMetrics, 5000);
 
         async function runRagSearch() {
             const q = document.getElementById('rag-input').value.trim();
@@ -389,3 +397,14 @@ async def start_web_server(port: int = 8080) -> web.AppRunner:
     await site.start()
     print(f"🌐 Servidor HTTP de saúde e telemetria ativo na porta {port} (ACME Consultoria)")
     return runner
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8080))
+    print("=" * 65)
+    print(f"🌐 Dashboard Web da ACME Consultoria ativo em:")
+    print(f"👉 http://localhost:{port}/dashboard")
+    print("=" * 65)
+    app = create_web_app()
+    web.run_app(app, host="0.0.0.0", port=port)
+
