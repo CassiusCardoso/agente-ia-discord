@@ -72,13 +72,20 @@ class PolicyVectorStore:
         self.add_documents(docs)
         return len(docs)
 
-    def ingest_directory(self, dir_path: str, force_reload: bool = False) -> int:
+    def ingest_directory(
+        self,
+        dir_path: str,
+        force_reload: bool = False,
+        reindex_sources: Optional[List[str]] = None
+    ) -> int:
         """
         Percorre recursivamente um diretório, lê todos os arquivos Markdown (.md),
         fatia com RecursiveCharacterTextSplitter (chunk_size=500, overlap=50)
         preservando metadados de fonte original ('source') e categoria, e adiciona ao ChromaDB.
         
         Possui controle de duplicação para evitar reindexação desnecessária.
+        Se 'force_reload' for True ou se o arquivo estiver em 'reindex_sources',
+        os fragmentos antigos são removidos do ChromaDB antes de indexar os novos.
         """
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Diretório não encontrado: {dir_path}")
@@ -97,6 +104,7 @@ class PolicyVectorStore:
             if meta and "source" in meta:
                 indexed_sources.add(meta["source"])
 
+        reindex_set = set(reindex_sources) if reindex_sources else set()
         total_new_chunks = 0
         documents_to_add: List[Document] = []
         chunk_ids: List[str] = []
@@ -112,9 +120,15 @@ class PolicyVectorStore:
         for file_path in md_files:
             filename = os.path.basename(file_path)
             
-            if filename in indexed_sources and not force_reload:
+            should_reindex = force_reload or (filename in reindex_set)
+
+            if filename in indexed_sources and not should_reindex:
                 logger.info(f"Documento '{filename}' já indexado no ChromaDB. Ignorando reindexação.")
                 continue
+
+            if filename in indexed_sources and should_reindex:
+                logger.info(f"Documento '{filename}' já indexado. Removendo fragmentos antigos para reindexação limpa...")
+                self.store._collection.delete(where={"source": filename})
 
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()

@@ -7,9 +7,11 @@ Conceito-Chave para a Certificação Oracle:
   o resultado como 'Observation' para o modelo sintetizar a resposta final.
 """
 
+import time
 from typing import Optional
 from langchain_core.tools import tool
 from src.config import settings
+from src.core.metrics import metrics_collector
 
 
 # Base de dados simulada para desenvolvimento e testes
@@ -38,14 +40,8 @@ MOCK_JIRA_ISSUES = {
 }
 
 
-@tool
-def consultar_status_jira(chave_ou_projeto: str) -> str:
-    """
-    Útil para consultar o status de tarefas, issues, projetos ou sprints no Jira.
-    Exemplos de entrada: 'LORENA-101', 'LORENA', 'CORP-45'.
-    """
-    key = chave_ou_projeto.upper().strip()
-
+def _execute_jira_query(key: str, chave_ou_projeto: str) -> str:
+    """Executa a lógica de busca real ou simulada do Jira."""
     # 1. Integração Real com Atlassian Jira Cloud REST API v3
     if settings.jira_url and settings.jira_api_token and settings.jira_user_email:
         try:
@@ -102,7 +98,7 @@ def consultar_status_jira(chave_ou_projeto: str) -> str:
                     
                     return f"📋 **Tarefas recentes no projeto Jira [{key}]:**\n\n" + "\n\n".join(linhas)
 
-        except Exception as e:
+        except Exception:
             # Em caso de falha de rede temporária na API do Jira, prossegue para mock ou aviso
             pass
 
@@ -127,4 +123,23 @@ def consultar_status_jira(chave_ou_projeto: str) -> str:
     if matching:
         return f"Tarefas encontradas no projeto {key}:\n" + "\n".join(matching)
 
-    return f"Nenhuma tarefa ou projeto encontrado com o identificador '{chave_ou_projeto}' no Jira."
+    return f"Nenhuma tarefa encontrada com o identificador '{chave_ou_projeto}' no Jira."
+
+
+@tool
+def consultar_status_jira(chave_ou_projeto: str) -> str:
+    """
+    Útil para consultar o status de tarefas, issues, projetos ou sprints no Jira.
+    Exemplos de entrada: 'LORENA-101', 'LORENA', 'CORP-45'.
+    """
+    t0 = time.time()
+    key = chave_ou_projeto.upper().strip()
+    try:
+        result = _execute_jira_query(key, chave_ou_projeto)
+        dur_ms = (time.time() - t0) * 1000
+        metrics_collector.record_tool_call("consultar_status_jira", success=True, latency_ms=dur_ms)
+        return result
+    except Exception as e:
+        dur_ms = (time.time() - t0) * 1000
+        metrics_collector.record_tool_call("consultar_status_jira", success=False, latency_ms=dur_ms, error=str(e))
+        raise

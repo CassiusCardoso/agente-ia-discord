@@ -1,4 +1,4 @@
-"""Cliente do Bot do Discord integrado com LangGraph ReAct.
+"""Cliente do Bot do Discord integrado com LangGraph ReAct, Guardrails de Segurança e Métricas.
 
 Conceito-Chave para a Certificação Oracle:
 - Session Management & Multi-Tenancy:
@@ -7,6 +7,8 @@ Conceito-Chave para a Certificação Oracle:
 - Asynchronous Event-Driven Architecture:
   O runtime assíncrono (asyncio + discord.py) processa eventos de múltiplos canais
   sem bloqueio de I/O.
+- Guardrails e Observabilidade em Produção:
+  Intercepção prévia de Prompt Injection / vazamento de PII e telemetria contínua.
 """
 
 import re
@@ -16,6 +18,11 @@ import discord
 from src.config import settings
 from src.agent.graph import create_agent
 from src.core.llm_factory import format_message_content
+from src.core.security import security_guardrails
+from src.core.metrics import metrics_collector
+from src.core.cost_tracker import cost_tracker
+from src.bot.ui_components import create_acme_embed, ACMEView
+
 
 
 def clean_discord_message(content: str, bot_id: Optional[int] = None) -> str:
@@ -62,6 +69,8 @@ class EnterpriseAIBot(discord.Client):
         print(f"🧠 Provedores: Groq={groq_status} | Gemini={gemini_status} | Fallback={settings.enable_llm_fallbacks}")
         print("Aguardando mensagens e menções nos servidores...")
         print("=" * 60)
+        self.add_view(ACMEView())
+
 
     async def on_message(self, message: discord.Message):
         # Ignora mensagens de bots (inclusive o próprio bot) para evitar loops
@@ -82,8 +91,16 @@ class EnterpriseAIBot(discord.Client):
 
         pergunta_limpa = clean_discord_message(message.content, self.user.id)
         if not pergunta_limpa:
-            print("ℹ️ Apenas a menção foi enviada. Enviando saudação.")
-            await message.reply("Olá! Em que posso ajudar você hoje?")
+            print("ℹ️ Apenas a menção foi enviada. Enviando saudação com menu.")
+            embed = create_acme_embed(
+                title="Central de Atendimento",
+                description=(
+                    "Olá! Sou o Assistente Virtual da **ACME Consultoria**.\n\n"
+                    "Estou à disposição para responder sobre políticas internas, benefícios, plano de carreira, rituais Scrum e tarefas no Jira.\n\n"
+                    "👉 **Utilize os botões abaixo** para consultas rápidas ou faça sua pergunta diretamente!"
+                )
+            )
+            await message.reply(embed=embed, view=ACMEView())
             return
 
         print(f"⚙️ Pergunta reconhecida: '{pergunta_limpa}'")
@@ -110,13 +127,78 @@ class EnterpriseAIBot(discord.Client):
                 session_id = f"discord_channel_{message.channel.id}_user_{message.author.id}"
                 print(f"⚠️ Não foi possível criar thread ({e}). Respondendo no canal aberto.")
 
-        # Comando especial administrativo de consulta de custos
-        if pergunta_limpa.lower().strip() in ["/custos", "custos", "/status", "status", "saldo"]:
-            from src.core.cost_tracker import cost_tracker
-            relatorio = cost_tracker.format_discord_summary()
-            await target_channel.send(relatorio)
-            print("📊 Relatório de custos exibido no Discord.")
+        # Comandos de Ajuda e Menu Interativo
+        cmd = pergunta_limpa.lower().strip()
+        if cmd in ["/ajuda", "!ajuda", "ajuda", "help", "!help", "/help", "menu", "!menu"]:
+            embed = create_acme_embed(
+                title="Menu de Ajuda & Autoatendimento",
+                description=(
+                    "Bem-vindo à Central de Autoatendimento da **ACME Consultoria**!\n\n"
+                    "**Atalhos Rápidos:**\n"
+                    "Clique nos botões abaixo para obter dados instantâneos sobre Benefícios, Carreira, Scrum e Jira.\n\n"
+                    "**Comandos Administrativos:**\n"
+                    "• `!metricas` ou `/metricas` — Telemetria operacional de latência, tokens e requisições.\n"
+                    "• `!custos` ou `!status` — Painel FinOps com consumo e estimativa de economia.\n\n"
+                    "**Perguntas Livres:**\n"
+                    "Você também pode perguntar livremente no chat, como: *'Como funciona o reembolso de certificações?'*, *'Qual a pontuação de histórias no Scrum?'*, ou *'Quais os chamados recentes do projeto LOR no Jira?'*."
+                )
+            )
+            await target_channel.send(embed=embed, view=ACMEView())
             return
+
+        # Comandos administrativos diretos
+        if cmd in ["/custos", "!custos", "custos", "/status", "!status", "status", "saldo"]:
+            relatorio = cost_tracker.format_discord_summary()
+            embed = create_acme_embed(
+                title="FinOps & Monitoramento de Custos",
+                description=relatorio
+            )
+            await target_channel.send(embed=embed)
+            print("📊 Relatório de custos exibido no Discord via Embed.")
+            return
+
+        if cmd in ["/metricas", "!metricas", "metricas", "/telemetria", "!telemetria", "telemetria"]:
+            metrics_data = metrics_collector.get_metrics()
+            lat = metrics_data["latency"]
+            tools = metrics_data["tools"]
+            provs = metrics_data["provider_distribution"]
+            desc_metrics = (
+                f"• **Total de Mensagens Processadas:** `{metrics_data['total_messages']}`\n"
+                f"• **Latência Média:** `{lat['avg_ms']:.1f}ms` (p95: `{lat['p95_ms']:.1f}ms`)\n"
+                f"• **Tokens Totais Utilizados:** `{metrics_data['tokens']['total_tokens']:,}`\n"
+                f"• **Divisão LLM:** Groq LPU: `{provs['groq_requests']}` ({provs['groq_share_percent']}%) | Gemini: `{provs['gemini_requests']}` ({provs['gemini_share_percent']}%)\n"
+                f"• **Taxa de Sucesso em Ferramentas:** `{tools['success_rate_percent']}%` ({tools['successful_calls']}/{tools['total_calls']} execuções)\n"
+                f"• **Monitor Web Dashboard:** Disponível em `/dashboard`"
+            )
+            embed = create_acme_embed(
+                title="Telemetria & Métricas Operacionais",
+                description=desc_metrics
+            )
+            await target_channel.send(embed=embed)
+            print("📈 Relatório de telemetria exibido no Discord via Embed.")
+            return
+
+        # 🛡️ Guardrails de Segurança (Anti-Prompt Injection, Sanitização e Mascaramento de PII)
+        sec_result = security_guardrails.validate_and_sanitize(pergunta_limpa)
+        if not sec_result.is_safe:
+            metrics_collector.record_message(
+                latency_ms=(time.time() - t_start) * 1000,
+                provider=settings.llm_provider,
+                success=False
+            )
+            print(f"🛡️ Bloqueio de Segurança: {sec_result.violation_reason}")
+            embed = create_acme_embed(
+                title="Aviso de Segurança Corporativa",
+                description=(
+                    "Sua solicitação foi bloqueada pelas políticas de segurança institucionais da ACME Consultoria "
+                    "(tentativa de injeção de instruções ou violação de integridade)."
+                ),
+                color=0xDC2626  # Vermelho Alerta
+            )
+            await target_channel.send(embed=embed)
+            return
+
+        prompt_para_agente = sec_result.masked_text
 
         config = {"configurable": {"thread_id": session_id}}
 
@@ -127,14 +209,14 @@ class EnterpriseAIBot(discord.Client):
             try:
                 # Invocação assíncrona do agente LangGraph
                 response = await self.agent.ainvoke(
-                    {"messages": [("user", pergunta_limpa)]},
+                    {"messages": [("user", prompt_para_agente)]},
                     config=config
                 )
                 t_agent_end = time.time()
                 inference_time = t_agent_end - t_agent_start
+                latency_ms = inference_time * 1000
                 
-                # Rastreamento de tokens e custos (apenas no console do servidor)
-                from src.core.cost_tracker import cost_tracker
+                # Rastreamento de tokens, custos e métricas
                 last_msg = response["messages"][-1]
                 usage = getattr(last_msg, "usage_metadata", None) or {}
                 prompt_tokens = usage.get("input_tokens", 0) or usage.get("prompt_token_count", 0)
@@ -144,19 +226,43 @@ class EnterpriseAIBot(discord.Client):
                     cost_info = cost_tracker.track_usage(prompt_tokens, out_tokens, model_name=settings.default_model)
                     print(f"📊 [FinOps: {cost_info['total_tokens']} tokens ({prompt_tokens} in / {out_tokens} out) | Custo req: ${cost_info['request_cost_usd']:.5f} (~R$ {cost_info['request_cost_brl']:.4f})]")
 
-                texto_resposta = format_message_content(last_msg.content)
-                partes = split_discord_response(texto_resposta)
+                metrics_collector.record_message(
+                    latency_ms=latency_ms,
+                    provider=settings.llm_provider,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=out_tokens,
+                    success=True
+                )
 
-                for parte in partes:
-                    await target_channel.send(parte)
+                texto_resposta = format_message_content(last_msg.content)
+                partes = split_discord_response(texto_resposta, max_chars=3800)
+
+                for i, parte in enumerate(partes):
+                    embed_title = "Atendimento Corporativo" if len(partes) == 1 else f"Atendimento Corporativo ({i+1}/{len(partes)})"
+                    embed = create_acme_embed(
+                        title=embed_title,
+                        description=parte,
+                        latency_ms=latency_ms if i == len(partes) - 1 else None
+                    )
+                    await target_channel.send(embed=embed)
                 
                 t_total = time.time() - t_start
-                print(f"✅ Resposta enviada com sucesso no Discord! [Inferência: {inference_time:.2f}s | Total: {t_total:.2f}s]")
+                print(f"✅ Resposta enviada com sucesso no Discord via Embed! [Inferência: {inference_time:.2f}s | Total: {t_total:.2f}s]")
 
             except Exception as e:
+                metrics_collector.record_message(
+                    latency_ms=(time.time() - t_start) * 1000,
+                    provider=settings.llm_provider,
+                    success=False
+                )
                 erro_msg = f"❌ Ocorreu um erro ao processar sua solicitação: {str(e)}"
                 print(f"❌ Erro ao enviar resposta: {e}")
-                await target_channel.send(erro_msg)
+                embed_err = create_acme_embed(
+                    title="Erro Operacional",
+                    description=erro_msg,
+                    color=0xDC2626
+                )
+                await target_channel.send(embed=embed_err)
 
 
 def build_discord_bot() -> EnterpriseAIBot:
