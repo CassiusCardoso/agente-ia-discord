@@ -2,6 +2,13 @@
 
 import os
 import sys
+
+# Garante suporte a UTF-8/emojis em qualquer terminal (Windows cp1252 / Linux)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
 import asyncio
 from src.config import settings
 from src.bot.discord_client import build_discord_bot
