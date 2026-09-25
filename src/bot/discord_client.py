@@ -57,6 +57,9 @@ class EnterpriseAIBot(discord.Client):
         print("=" * 60)
         print(f"🤖 Bot conectado ao Discord com sucesso!")
         print(f"Nome do Bot: {self.user.name} (ID: {self.user.id})")
+        groq_status = f"Ativo ({settings.groq_model})" if settings.groq_api_key else "Inativo"
+        gemini_status = f"Ativo ({settings.default_model})" if settings.gemini_api_key else "Inativo"
+        print(f"🧠 Provedores: Groq={groq_status} | Gemini={gemini_status} | Fallback={settings.enable_llm_fallbacks}")
         print("Aguardando mensagens e menções nos servidores...")
         print("=" * 60)
 
