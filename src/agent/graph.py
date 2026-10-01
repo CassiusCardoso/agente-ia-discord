@@ -15,16 +15,15 @@ from langgraph.checkpoint.memory import MemorySaver
 from src.core.llm_factory import get_llm
 from src.agent.prompts import AGENT_SYSTEM_PROMPT
 from src.tools.policy_tools import consultar_politicas_internas
-from src.tools.jira_tools import consultar_status_jira
 
 
 def create_agent(checkpointer: Optional[MemorySaver] = None):
     """
     Cria e compila o agente LangGraph ReAct equipado com as ferramentas
-    de RAG (Políticas) e Jira.
+    de RAG (Políticas). O Jira é consultado apenas via menu interativo (/jira).
     """
     llm = get_llm()
-    tools = [consultar_politicas_internas, consultar_status_jira]
+    tools = [consultar_politicas_internas]
     
     # Se nenhum checkpointer for passado, instancia memória em runtime
     memory = checkpointer if checkpointer is not None else MemorySaver()

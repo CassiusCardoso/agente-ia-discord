@@ -11,10 +11,13 @@ Conceito-Chave para a Certificação Oracle:
   Intercepção prévia de Prompt Injection / vazamento de PII e telemetria contínua.
 """
 
+import logging
+import os
 import re
 import time
 from typing import List, Optional
 import discord
+from discord import app_commands
 from src.config import settings
 from src.agent.graph import create_agent
 from src.core.llm_factory import format_message_content
@@ -22,6 +25,9 @@ from src.core.security import security_guardrails
 from src.core.metrics import metrics_collector
 from src.core.cost_tracker import cost_tracker
 from src.bot.ui_components import create_acme_embed, ACMEView
+from src.bot.jira_views import register_jira_command, register_jira_components
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -59,6 +65,27 @@ class EnterpriseAIBot(discord.Client):
     def __init__(self, **options):
         super().__init__(**options)
         self.agent = create_agent()
+        self.tree = app_commands.CommandTree(self)
+        register_jira_command(self.tree)
+
+    async def setup_hook(self):
+        """Registra views/itens persistentes do menu Jira e sincroniza os slash commands."""
+        register_jira_components(self)
+        self.add_view(ACMEView())
+        # DISCORD_GUILD_ID (opcional): sync no servidor = instantâneo (dev/homologação).
+        # Sem ela: sync global (produção; propaga para todos os servidores onde o bot está).
+        guild_id = os.environ.get("DISCORD_GUILD_ID", "").strip()
+        try:
+            if guild_id.isdigit():
+                guild = discord.Object(id=int(guild_id))
+                self.tree.copy_global_to(guild=guild)
+                synced = await self.tree.sync(guild=guild)
+                logger.info("Slash commands sincronizados no servidor %s: %d", guild_id, len(synced))
+            else:
+                synced = await self.tree.sync()
+                logger.info("Slash commands sincronizados globalmente: %d", len(synced))
+        except Exception:
+            logger.exception("Falha ao sincronizar slash commands (/jira indisponível até o próximo restart)")
 
     async def on_ready(self):
         print("=" * 60)
@@ -69,8 +96,6 @@ class EnterpriseAIBot(discord.Client):
         print(f"🧠 Provedores: Groq={groq_status} | Gemini={gemini_status} | Fallback={settings.enable_llm_fallbacks}")
         print("Aguardando mensagens e menções nos servidores...")
         print("=" * 60)
-        self.add_view(ACMEView())
-
 
     async def on_message(self, message: discord.Message):
         # Ignora mensagens de bots (inclusive o próprio bot) para evitar loops
@@ -96,7 +121,7 @@ class EnterpriseAIBot(discord.Client):
                 title="Central de Atendimento",
                 description=(
                     "Olá! Sou o Assistente Virtual da **ACME Consultoria**.\n\n"
-                    "Estou à disposição para responder sobre políticas internas, benefícios, plano de carreira, rituais Scrum e tarefas no Jira.\n\n"
+                    "Estou à disposição para responder sobre políticas internas, benefícios, plano de carreira, rituais Scrum. Para sprint e backlog do Jira, use `/jira`.\n\n"
                     "👉 **Utilize os botões abaixo** para consultas rápidas ou faça sua pergunta diretamente!"
                 )
             )
@@ -140,7 +165,9 @@ class EnterpriseAIBot(discord.Client):
                     "• `!metricas` ou `/metricas` — Telemetria operacional de latência, tokens e requisições.\n"
                     "• `!custos` ou `!status` — Painel FinOps com consumo e estimativa de economia.\n\n"
                     "**Perguntas Livres:**\n"
-                    "Você também pode perguntar livremente no chat, como: *'Como funciona o reembolso de certificações?'*, *'Qual a pontuação de histórias no Scrum?'*, ou *'Quais os chamados recentes do projeto LOR no Jira?'*."
+                    "Você também pode perguntar livremente no chat, como: *'Como funciona o reembolso de certificações?'*, *'Qual a pontuação de histórias no Scrum?'*.\n\n"
+                    "**Jira:**\n"
+                    "Use o botão **📌 Jira** ou o comando `/jira` para ver sprint e backlog dos projetos."
                 )
             )
             await target_channel.send(embed=embed, view=ACMEView())

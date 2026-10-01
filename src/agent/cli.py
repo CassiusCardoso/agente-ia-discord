@@ -44,8 +44,8 @@ def main():
     print("-" * 60)
     print("Exemplos para testar:")
     print("1. 'Quantos dias posso fazer de home office e qual o valor da ajuda de custo?'")
-    print("2. 'Qual o status da issue LORENA-101 no Jira?'")
-    print("3. 'Quais tarefas estão abertas no projeto LORENA?'")
+    print("2. 'Como funciona o reembolso de despesas?'")
+    print("3. 'Qual o prazo para solicitar férias?'")
     print("-" * 60)
 
     while True:

@@ -18,11 +18,16 @@ def create_acme_embed(
     fields: Optional[List[dict]] = None,
     source: Optional[str] = None,
     latency_ms: Optional[float] = None,
-    color: int = ACME_COLOR
+    color: int = ACME_COLOR,
+    compact: bool = False
 ) -> discord.Embed:
-    """Cria um Discord Rich Embed padronizado para a ACME Consultoria."""
+    """Cria um Discord Rich Embed padronizado para a ACME Consultoria.
+
+    Com ``compact=True`` o título não leva o prefixo "ACME Consultoria |" (usado
+    no menu do Jira, onde o título é o nome do projeto/sprint) e o rodapé é curto.
+    """
     embed = discord.Embed(
-        title=f"🏢 ACME Consultoria | {title}",
+        title=f"🏢 {title}" if compact else f"🏢 ACME Consultoria | {title}",
         description=description,
         color=color
     )
@@ -36,7 +41,7 @@ def create_acme_embed(
             )
 
     # Rodapé institucional com auditoria de fontes e telemetria
-    footer_parts = ["ACME Consultoria • Inteligência Corporativa"]
+    footer_parts = ["ACME Consultoria" if compact else "ACME Consultoria • Inteligência Corporativa"]
     if source:
         footer_parts.append(f"Fonte: {source}")
     if latency_ms is not None:
@@ -84,13 +89,8 @@ class ACMEView(discord.ui.View):
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    @discord.ui.button(label="📌 Jira ACME", style=discord.ButtonStyle.danger, custom_id="btn_acme_jira")
+    @discord.ui.button(label="📌 Jira", style=discord.ButtonStyle.danger, custom_id="btn_acme_jira")
     async def btn_jira(self, interaction: discord.Interaction, button: discord.ui.Button):
-        from src.tools.jira_tools import consultar_status_jira
-        res = consultar_status_jira.invoke({"chave_ou_projeto": "LOR"})
-        embed = create_acme_embed(
-            title="Jira Cloud | Tarefas Recentes (LOR)",
-            description=res[:2000],
-            source="Atlassian Jira Cloud (acme-team)"
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        # Abre o menu interativo de projetos (resposta pública). Import tardio evita ciclo.
+        from src.bot.jira_views import open_menu
+        await open_menu(interaction)
