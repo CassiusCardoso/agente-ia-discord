@@ -449,8 +449,8 @@
             O LLM opera em loop: ele não acessa APIs diretamente por segurança. Ele devolve uma chamada JSON estruturada que o LangGraph executa e devolve o retorno factual como observação.
           </p>
           <div class="bg-dark-900 rounded-lg p-3 font-mono text-[11px] text-yellow-400 mb-3 border border-gray-800">
-            {"name": "consultar_status_jira",<br/>
-            &nbsp;"arguments": {"chave": "LORENA-101"}}
+            {"name": "consultar_politicas_internas",<br/>
+            &nbsp;"arguments": {"query": "antecedência férias"}}
           </div>
           <div class="p-2.5 rounded-lg bg-yellow-950/40 border border-yellow-900/60 text-[11px] text-yellow-300">
             <strong>🎯 Na Prova:</strong> Em Function Calling, o modelo <em>apenas infere argumentos</em>; quem executa é a aplicação cliente.
@@ -507,14 +507,14 @@
     <section id="tab-architecture" class="tab-content hidden space-y-6">
       <div class="glass-card rounded-2xl p-6 border border-gray-800">
         <h2 class="text-xl font-bold text-white mb-2">Fluxo de Execução da Consulta (ReAct Loop)</h2>
-        <p class="text-sm text-gray-400 mb-6">Veja como a pergunta sobre "LORENA-101" percorre todo o ecossistema até chegar na sua tela.</p>
+        <p class="text-sm text-gray-400 mb-6">Veja como uma pergunta sobre férias percorre todo o ecossistema até chegar na sua tela.</p>
 
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
           <div class="p-4 rounded-xl bg-dark-900 border border-gray-800 flex flex-col justify-between">
             <div>
               <span class="text-xs font-mono text-emerald-400 font-bold">ETAPA 1</span>
               <h4 class="text-sm font-bold text-white mt-1">Pergunta do Usuário</h4>
-              <p class="text-xs text-gray-400 mt-2">"Qual o status da issue LORENA-101?" entra via CLI ou Discord.</p>
+              <p class="text-xs text-gray-400 mt-2">"Com quanta antecedência peço férias?" entra via CLI ou Discord.</p>
             </div>
             <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-gray-500 font-mono">Stream inicial aberto</div>
           </div>
@@ -523,7 +523,7 @@
             <div>
               <span class="text-xs font-mono text-yellow-400 font-bold">ETAPA 2 (Salto 1)</span>
               <h4 class="text-sm font-bold text-white mt-1">Decisão de Ferramenta</h4>
-              <p class="text-xs text-gray-400 mt-2">Gemini 3.6 Flash avalia o prompt e decide chamar `consultar_status_jira`.</p>
+              <p class="text-xs text-gray-400 mt-2">Gemini 3.6 Flash avalia o prompt e decide chamar `consultar_politicas_internas`.</p>
             </div>
             <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-yellow-500 font-mono">⏱️ Decorrido: ~1.2s</div>
           </div>
@@ -532,7 +532,7 @@
             <div>
               <span class="text-xs font-mono text-blue-400 font-bold">ETAPA 3</span>
               <h4 class="text-sm font-bold text-white mt-1">Execução Local</h4>
-              <p class="text-xs text-gray-400 mt-2">Python busca nos dados do Jira e retorna: "Status: Em Progresso".</p>
+              <p class="text-xs text-gray-400 mt-2">Python busca no banco vetorial (RAG) e retorna o trecho da política de férias.</p>
             </div>
             <div class="mt-4 pt-3 border-t border-gray-800 text-[11px] text-blue-500 font-mono">Execução local: &lt;10ms</div>
           </div>
@@ -672,16 +672,14 @@
           <p class="text-gray-500">UsuarioPc@DESKTOP-B6H43MD  .\venv\Scripts\python.exe -m src.agent.cli</p>
           <p class="text-emerald-400">============================================================<br/>🤖 Assistente IA Corporativo (LangGraph ReAct) — Terminal<br/>============================================================<br/>Base de conhecimento inicializada: 5 fragmentos indexados.<br/>✅ Agente pronto com Streaming ativo!</p>
           <hr class="border-gray-800"/>
-          <p><span class="text-cyan-400">Você &gt;</span> Qual o status da issue lorena-101?</p>
-          <p class="text-yellow-400">🔧 [Executando ferramenta: consultar_status_jira...]</p>
+          <p><span class="text-cyan-400">Você &gt;</span> Com quanta antecedência preciso pedir férias?</p>
+          <p class="text-yellow-400">🔧 [Executando ferramenta: consultar_politicas_internas...]</p>
           <p class="text-emerald-300">
-            <span class="text-white font-bold">Agente &gt;</span> A issue <strong>LORENA-101</strong> encontra-se atualmente com o status <strong>Em Progresso (In Progress)</strong>.<br/><br/>
-            Confira os detalhes da tarefa:<br/>
-            - <strong>Título:</strong> Desenvolvimento do Agente Discord para suporte corporativo<br/>
-            - <strong>Status:</strong> Em Progresso<br/>
-            - <strong>Responsável:</strong> Desenvolvedor IA<br/>
-            - <strong>Sprint:</strong> Sprint 3 - Q3 2026<br/>
-            - <strong>Prioridade:</strong> Alta
+            <span class="text-white font-bold">Agente &gt;</span> As férias devem ser solicitadas com <strong>antecedência mínima de 30 dias</strong>.<br/><br/>
+            - São organizadas em <strong>2 períodos de 15 dias</strong><br/>
+            - A solicitação é feita pelo formulário de férias e passa por análise do RH e da Gestão<br/>
+            - O envio não significa aprovação automática<br/><br/>
+            <em>Fonte: Política de Solicitação de Férias</em>
           </p>
           <p class="text-gray-500">⏱️ [Tempo total: 5.37s]</p>
         </div>
