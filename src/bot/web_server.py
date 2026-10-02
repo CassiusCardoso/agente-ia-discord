@@ -15,11 +15,17 @@ from aiohttp import web
 from src.core.cost_tracker import cost_tracker
 from src.core.metrics import metrics_collector
 from src.rag.vector_store import PolicyVectorStore
+from src.bot.github_routes import register_github_routes
+
+
+PRIVATE_PATHS = ("/github", "/api/github/", "/webhooks/")
 
 
 @web.middleware
 async def cors_middleware(request: web.Request, handler) -> web.Response:
     """Habilita Cross-Origin Resource Sharing (CORS) para suportar consumo pelo Dashboard Web."""
+    if request.path.startswith(PRIVATE_PATHS):
+        return await handler(request)  # dashboard do GitHub: sem CORS aberto
     if request.method == "OPTIONS":
         response = web.Response(status=200)
     else:
@@ -385,6 +391,7 @@ def create_web_app() -> web.Application:
     app.router.add_get("/health", handle_health)
     app.router.add_get("/api/metrics", handle_metrics)
     app.router.add_get("/api/rag-inspect", handle_rag_inspect)
+    register_github_routes(app)
     return app
 
 

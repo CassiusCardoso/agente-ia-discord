@@ -26,6 +26,7 @@ from src.core.metrics import metrics_collector
 from src.core.cost_tracker import cost_tracker
 from src.bot.ui_components import create_acme_embed, ACMEView
 from src.bot.jira_views import register_jira_command, register_jira_components
+from src.bot.github_views import register_github_command
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,7 @@ class EnterpriseAIBot(discord.Client):
         self.agent = create_agent()
         self.tree = app_commands.CommandTree(self)
         register_jira_command(self.tree)
+        register_github_command(self.tree)
 
     async def setup_hook(self):
         """Registra views/itens persistentes do menu Jira e sincroniza os slash commands."""

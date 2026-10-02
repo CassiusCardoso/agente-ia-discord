@@ -94,3 +94,8 @@ class ACMEView(discord.ui.View):
         # Abre o menu interativo de projetos (resposta pública). Import tardio evita ciclo.
         from src.bot.jira_views import open_menu
         await open_menu(interaction)
+
+    @discord.ui.button(label="🐙 GitHub", style=discord.ButtonStyle.secondary, custom_id="btn_acme_github")
+    async def btn_github(self, interaction: discord.Interaction, button: discord.ui.Button):
+        from src.bot.github_views import open_github
+        await open_github(interaction)

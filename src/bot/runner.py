@@ -10,10 +10,34 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 import asyncio
+import logging
 from src.config import settings
 from src.bot.discord_client import build_discord_bot
 from src.bot.web_server import start_web_server
 from src.rag.vector_store import PolicyVectorStore
+
+
+logger = logging.getLogger(__name__)
+
+
+async def github_background_tasks():
+    """Backfill único (se houver token) e prune horário dos eventos do GitHub."""
+    from src.integrations.github.client import run_backfill
+    from src.integrations.github.store import get_store
+
+    if settings.github_token and settings.github_owner:
+        try:
+            added = await asyncio.to_thread(run_backfill)
+            logger.info("GitHub: backfill gravou %d eventos", added)
+        except Exception:
+            logger.exception("GitHub: falha no backfill")
+    while True:
+        try:
+            removed = await asyncio.to_thread(get_store().prune, settings.github_retention_days)
+            logger.info("GitHub: prune removeu %d eventos", removed)
+        except Exception:
+            logger.exception("GitHub: falha no prune")
+        await asyncio.sleep(3600)
 
 
 def setup_knowledge_base():
@@ -46,6 +70,8 @@ async def run_services():
     print("Iniciando verificação/indexação da base de conhecimento em background...")
     kb_task = asyncio.create_task(asyncio.to_thread(setup_knowledge_base))
 
+    github_task = asyncio.create_task(github_background_tasks())
+
     bot = build_discord_bot()
     print("Conectando ao gateway do Discord...")
     try:
@@ -55,6 +81,7 @@ async def run_services():
     finally:
         if not kb_task.done():
             kb_task.cancel()
+        github_task.cancel()
         await web_runner.cleanup()
 
 
