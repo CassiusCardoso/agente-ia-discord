@@ -14,26 +14,32 @@ sequenceDiagram
     actor User as Usuário
     participant Runtime as Nosso Agente (LangGraph)
     participant LLM as Modelo (Gemini / Claude)
-    participant Tool as Ferramenta (Jira / Vector DB)
+    participant Tool as Ferramenta (Vector DB / RAG)
 
-    User->>Runtime: "Qual o status de LORENA-101?"
+    User->>Runtime: "Com quanta antecedência peço férias?"
     Note over Runtime,LLM: Salto 1 (Hop 1): Decisão de Raciocínio
     Runtime->>LLM: Prompt + Ferramentas disponíveis
-    LLM-->>Runtime: Tool Call: consultar_status_jira("LORENA-101")
+    LLM-->>Runtime: Tool Call: consultar_politicas_internas("antecedência férias")
     
     Note over Runtime,Tool: Salto 2 (Hop 2): Execução Local
     Runtime->>Tool: Executa busca
-    Tool-->>Runtime: "Status: Em Progresso..."
+    Tool-->>Runtime: "...antecedência mínima de 30 dias..."
 
     Note over Runtime,LLM: Salto 3 (Hop 3): Síntese Final
     Runtime->>LLM: Pergunta + Histórico + Resultado da Tool
-    LLM-->>User: "O status da issue LORENA-101 é Em Progresso..."
+    LLM-->>User: "As férias devem ser pedidas com 30 dias de antecedência..."
 ```
 
 ### O Custo da Latência:
 - Um chatbot comum faz **1 requisição HTTP** ao LLM.
 - Um agente ReAct faz **pelo menos 2 requisições completas** ao LLM (uma para decidir a ferramenta e outra para sintetizar a resposta com os dados obtidos).
 - Se cada chamada demorar ~2 segundos, a resposta final levará entre 4 e 6 segundos.
+
+---
+
+### Quando tirar o LLM do caminho:
+- Se a ação do usuário tem opções **finitas e conhecidas**, um menu/botão chama a API diretamente: **0 saltos ao LLM**, latência de uma única chamada HTTP e formato sempre igual.
+- No projeto, o status de sprint/backlog do Jira saiu do agente e virou o menu `/jira` (antes: 2–7 s e respostas verbosas; depois: ~1 chamada ao Jira). Ver `docs/jira_menu/`.
 
 ---
 

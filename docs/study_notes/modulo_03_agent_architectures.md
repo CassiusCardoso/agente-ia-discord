@@ -27,5 +27,6 @@
 
 ## 2. Como isso está implementado no nosso projeto
 
-- Ferramentas registradas via `@tool` em [`src/tools/jira_tools.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/tools/jira_tools.py) e [`src/tools/policy_tools.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/tools/policy_tools.py).
+- Ferramenta registrada via `@tool` em [`src/tools/policy_tools.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/tools/policy_tools.py) (`consultar_politicas_internas`, RAG sobre as políticas da ACME).
+- **Jira fora do loop do agente:** a consulta de sprint/backlog saiu do Tool Use e virou um menu interativo determinístico no Discord (`/jira`), implementado em [`src/integrations/jira_client.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/integrations/jira_client.py) e [`src/bot/jira_views.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/bot/jira_views.py). Motivo: quando as opções são finitas e conhecidas (lista de projetos), a UI elimina a inferência de argumentos pelo LLM — que errava o nome do projeto (`HORICAL` em vez de `HOR`). Decisões em `docs/jira_menu/`.
 - Grafo ReAct compilado com memória no arquivo [`src/agent/graph.py`](file:///C:/Users/UsuarioPc/source/repos/agente-discord/src/agent/graph.py) usando `create_react_agent` e `MemorySaver`.
