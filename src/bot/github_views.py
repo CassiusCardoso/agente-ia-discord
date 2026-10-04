@@ -37,9 +37,12 @@ def _missing_config() -> list[str]:
 def format_summary(summary: dict) -> str:
     kpis = summary["kpis"]
     rate = kpis["ci_success_rate"]["value"]
-    ci = f"{'✅' if rate >= 80 else '❌'} {rate:.0f}%" if rate is not None else "sem execuções"
+    if rate is None:
+        ci = "sem execuções"
+    else:
+        ci = f"{'✅' if rate >= 80 else '❌'} {rate:.0f}%"
     releases = summary["releases"]
-    release = releases[0]["tag"] or releases[0]["name"] if releases else "nenhum"
+    release = (releases[0]["tag"] or releases[0]["name"]) if releases else "nenhum"
     return "\n".join([
         f"📦 **{kpis['commits']['value']}** commits",
         f"🔀 **{kpis['prs_opened']['value']}** PRs abertos · **{kpis['prs_merged']['value']}** merged",

@@ -50,5 +50,5 @@ def verify(token: Optional[str], key: Optional[str] = None) -> Optional[dict]:
         if not isinstance(data, dict) or int(data["exp"]) <= time.time():
             return None
         return data
-    except (ValueError, KeyError, TypeError, UnicodeError):
+    except (ValueError, KeyError, TypeError):
         return None

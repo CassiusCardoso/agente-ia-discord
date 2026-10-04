@@ -37,6 +37,8 @@ REST_EVENT_TYPES = {
     "MemberEvent": "member",
 }
 
+UNAVAILABLE = "GitHub indisponível no momento."
+
 
 class GitHubError(Exception):
     """Falha ao consultar o GitHub. `reason` é curto e seguro para exibir ao usuário."""
@@ -63,23 +65,23 @@ class GitHubClient:
         try:
             try:
                 resp = self._session.get(f"{API_URL}{path}", params=params, timeout=TIMEOUT_SECONDS)
-            except requests.RequestException as e:
-                logger.error("GitHub: falha de rede em %s: %s", path, type(e).__name__)
-                error = "GitHub indisponível no momento."
+            except requests.RequestException:
+                logger.exception("GitHub: falha de rede em %s", path)
+                error = UNAVAILABLE
                 raise GitHubError(error)
             if resp.status_code in (401, 403):
                 error = "Sem permissão para consultar o GitHub."
             elif resp.status_code == 404:
                 error = "Recurso não encontrado no GitHub."
             elif resp.status_code != 200:
-                error = "GitHub indisponível no momento."
+                error = UNAVAILABLE
             if error:
                 logger.error("GitHub: HTTP %s em %s", resp.status_code, path)
                 raise GitHubError(error)
             try:
                 return resp.json()
             except ValueError:
-                error = "GitHub indisponível no momento."
+                error = UNAVAILABLE
                 raise GitHubError(error)
         finally:
             metrics_collector.record_tool_call(

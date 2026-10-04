@@ -65,7 +65,7 @@ async def handle_webhook(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "stored": stored is not None}, status=202)
 
 
-async def handle_dashboard(request: web.Request) -> web.Response:
+async def handle_dashboard(request: web.Request) -> web.Response:  # NOSONAR: aiohttp exige handler async
     token = request.query.get("t")
     if token:
         data = dashboard_auth.verify(token)
@@ -83,7 +83,7 @@ async def handle_dashboard(request: web.Request) -> web.Response:
     return web.FileResponse(STATIC_DIR / "index.html")
 
 
-async def handle_static(request: web.Request) -> web.StreamResponse:
+async def handle_static(request: web.Request) -> web.StreamResponse:  # NOSONAR: aiohttp exige handler async
     path = (STATIC_DIR / request.match_info["name"]).resolve()
     if not path.is_relative_to(STATIC_DIR) or not path.is_file():
         raise web.HTTPNotFound()

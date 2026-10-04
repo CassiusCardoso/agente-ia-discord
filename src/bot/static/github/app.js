@@ -115,7 +115,7 @@ function describe(e) {
 
   switch (e.type) {
     case 'push': {
-      const n = m.commits || 1;
+      const n = Number(m.commits) || 1;
       return `${who} fez push de ${n} commit${n > 1 ? 's' : ''}${repo}${m.branch ? ` (${esc(m.branch)})` : ''}`;
     }
     case 'create': return `${who} criou ${esc(m.ref_type || 'ref')} <code>${esc(m.ref)}</code>${repo}`;
@@ -148,7 +148,7 @@ function describe(e) {
 
 function avatarHtml(name, url) {
   const initials = esc((name || '?').slice(0, 2).toUpperCase());
-  const hue = [...(name || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  const hue = [...(name || '?')].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 0);
   const fallback = `<span class="pic" style="background:hsl(${hue} 55% 42%)">${initials}</span>`;
   if (!url) return fallback;
   return `<img class="pic" src="${esc(url)}" alt="" loading="lazy" data-initials="${initials}" data-hue="${hue}">`;
@@ -174,9 +174,7 @@ function renderHeader() {
 
   const select = $('repo-select');
   const repos = summary.repos || [];
-  const options = ['<option value="">Todos os repositórios</option>']
-    .concat(repos.map((r) => `<option value="${esc(r)}">${esc(r)}</option>`));
-  select.innerHTML = options.join('');
+  select.replaceChildren(new Option('Todos os repositórios', ''), ...repos.map((r) => new Option(r, r)));
   select.value = repos.includes(repoFilter) ? repoFilter : '';
   setText('gen-at', summary.generated_at ? new Date(summary.generated_at).toLocaleTimeString('pt-BR') : '—');
 }
@@ -369,17 +367,19 @@ function applyChartTheme() {
 // ---------- cards de PR, CI, heatmap, rankings ----------
 function renderPrs() {
   const p = summary.pr_stats;
-  const max = Math.max(p.open, p.in_review, p.merged, 1);
+  const open = Number(p.open), inReview = Number(p.in_review), merged = Number(p.merged);
+  const max = Math.max(open, inReview, merged, 1);
   const rows = [
-    ['Aberto', p.open, '#8B5CF6'],
-    ['Em review', p.in_review, '#F59E0B'],
-    ['Merged', p.merged, '#10B981'],
+    ['Aberto', open, '#8B5CF6'],
+    ['Em review', inReview, '#F59E0B'],
+    ['Merged', merged, '#10B981'],
   ];
   $('pr-funnel').innerHTML = rows.map(([label, n, color]) => `
     <div class="fn-row"><span>${label}</span>
       <div class="fn-bar"><span style="width:${(n / max) * 100}%;background:${color}"></span></div>
       <b>${n}</b></div>`).join('');
-  $('pr-avg').innerHTML = `Tempo médio até merge: <b>${formatHours(p.avg_merge_hours)}</b>`;
+  $('pr-avg').innerHTML = 'Tempo médio até merge: <b id="pr-avg-value"></b>';
+  setText('pr-avg-value', formatHours(p.avg_merge_hours));
 }
 
 function renderCi() {
@@ -387,9 +387,10 @@ function renderCi() {
   charts.ci?.updateSeries([ci.success, ci.failure]);
 
   $('ci-stats').innerHTML = `
-    <div><span class="muted">Sucesso</span> <b style="color:var(--up)">${ci.success}</b></div>
-    <div><span class="muted">Falha</span> <b style="color:var(--down)">${ci.failure}</b></div>
-    <div><span class="muted">Duração p50</span> <b>${formatDuration(ci.p50_duration_s)}</b></div>`;
+    <div><span class="muted">Sucesso</span> <b style="color:var(--up)">${Number(ci.success)}</b></div>
+    <div><span class="muted">Falha</span> <b style="color:var(--down)">${Number(ci.failure)}</b></div>
+    <div><span class="muted">Duração p50</span> <b id="ci-p50"></b></div>`;
+  setText('ci-p50', formatDuration(ci.p50_duration_s));
 
   $('ci-wf').innerHTML = ci.workflows.length
     ? ci.workflows.map((w) => {
@@ -609,13 +610,13 @@ function renderSummary() {
 let feedStale = false;
 function reload() {
   feedStale = true;
-  loadSummary();
+  void loadSummary();
 }
 
 // atualiza KPIs e gráficos no máximo a cada 3s depois de eventos ao vivo
 function scheduleRefresh() {
   if (refreshTimer) return;
-  refreshTimer = setTimeout(() => { refreshTimer = null; loadSummary(); }, 3000);
+  refreshTimer = setTimeout(() => { refreshTimer = null; void loadSummary(); }, 3000);
 }
 
 // ---------- stream (SSE) ----------
@@ -669,7 +670,7 @@ function setupEvents() {
     if (!btn) return;
     windowSize = btn.dataset.w;
     document.querySelectorAll('#seg-window button').forEach((b) => b.setAttribute('aria-pressed', b === btn));
-    loadSummary();
+    void loadSummary();
   });
 
   $('repo-select').addEventListener('change', (ev) => { repoFilter = ev.target.value; reload(); });
@@ -715,7 +716,7 @@ function init() {
   buildActivityChart();
   buildCiChart();
   setupEvents();
-  loadSummary();
+  void loadSummary();
   connect();
   summaryInterval = setInterval(loadSummary, 60000);
   setInterval(renderLastActivity, 1000);

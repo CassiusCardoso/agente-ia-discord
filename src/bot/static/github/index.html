@@ -7,7 +7,7 @@
   <title>ACME · GitHub ao vivo</title>
   <script>
     /* tema antes da pintura (evita flash) */
-    try { var t = localStorage.getItem('acme-gh-theme'); if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+    try { var t = localStorage.getItem('acme-gh-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* storage bloqueado: fica o tema padrão */ }
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
