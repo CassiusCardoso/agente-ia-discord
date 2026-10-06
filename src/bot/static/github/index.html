@@ -11,134 +11,158 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/github/static/styles.css">
-  <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 </head>
 <body class="loading">
-  <div class="glow" aria-hidden="true"></div>
-
-  <header class="hdr">
-    <div class="hdr-in">
-      <div class="brand">
-        <div class="logo" aria-hidden="true">L1</div>
-        <div class="brand-txt">
-          <h1 id="title">ACME · GitHub</h1>
-          <p class="sub-id" id="last-activity">carregando…</p>
-        </div>
-      </div>
-
-      <div class="pill live" id="live-pill" role="status" aria-live="polite">
-        <span class="dot"></span><span id="live-label">Reconectando…</span>
-      </div>
-
-      <div class="ctrls">
-        <div class="seg" role="group" aria-label="Janela de tempo" id="seg-window">
-          <button type="button" data-w="1h" aria-pressed="false">1h</button>
-          <button type="button" data-w="24h" aria-pressed="true">24h</button>
-          <button type="button" data-w="7d" aria-pressed="false">7d</button>
-          <button type="button" data-w="30d" aria-pressed="false">30d</button>
-        </div>
-        <label class="sel">
-          <span class="sr">Filtrar por repositório</span>
-          <select id="repo-select"><option value="">Todos os repositórios</option></select>
-        </label>
-        <button type="button" class="icon-btn" id="theme-btn" aria-label="Alternar tema claro/escuro" title="Alternar tema"></button>
-      </div>
+  <header class="hud" id="hud">
+    <div class="hud-logo">ACME_</div>
+    <div class="hud-path">// GITHUB</div>
+    <nav class="hud-nav" aria-label="Seções">
+      <a href="#metricas">Métricas</a><a href="#atividade">Atividade</a><a href="#prs">PRs</a><a href="#ci">CI</a><a href="#feed-h">Feed</a>
+    </nav>
+    <div class="hud-cell">
+      <span class="k">SYS_TIME</span>
+      <span class="v" id="clock">--:--:--</span>
+      <span class="k">UTC+0</span>
     </div>
+    <div class="hud-cell status live" id="live-pill" role="status" aria-live="polite">
+      <span class="dot"></span><span id="live-label">Reconectando…</span>
+    </div>
+    <button type="button" class="hud-btn" id="theme-btn" aria-label="Alternar tema claro/escuro" title="Alternar tema">◐</button>
   </header>
 
-  <main class="wrap" id="app">
+  <main id="app">
+    <section class="hero xh">
+      <div class="hero-main">
+        <p class="eyebrow">/00 &nbsp;TRACKER_AO_VIVO</p>
+        <h1 class="display" id="title">GITHUB</h1>
+        <p class="tagline">O TIME INTEIRO.<br>EM TEMPO REAL.</p>
+        <p class="lede" id="last-activity">carregando…</p>
+        <div class="ctrls">
+          <div class="ctrl">
+            <span class="ctrl-k">JANELA</span>
+            <div class="seg" role="group" aria-label="Janela de tempo" id="seg-window">
+              <button type="button" data-w="1h" aria-pressed="false">1h</button>
+              <button type="button" data-w="24h" aria-pressed="true">24h</button>
+              <button type="button" data-w="7d" aria-pressed="false">7d</button>
+              <button type="button" data-w="30d" aria-pressed="false">30d</button>
+            </div>
+          </div>
+          <label class="ctrl">
+            <span class="ctrl-k">REPO</span>
+            <select id="repo-select" aria-label="Filtrar por repositório"><option value="">Todos os repositórios</option></select>
+          </label>
+        </div>
+      </div>
+
+      <div class="hero-viz brk" aria-hidden="true">
+        <span class="viz-tag">// MAPA_DE_ATIVIDADE</span>
+        <svg id="wire" viewBox="0 0 320 310" preserveAspectRatio="xMidYMid meet"></svg>
+        <dl class="readout" id="readout"></dl>
+        <div class="ruler"><span>ANTIGO</span><span>AGORA</span></div>
+        <span class="viz-scn">//SCN_01</span>
+      </div>
+    </section>
+
     <div class="banner" id="err-banner" hidden></div>
 
-    <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+    <section class="sec" id="metricas" aria-labelledby="kpi-h">
+      <header class="sh"><span class="num">/01</span><h2 id="kpi-h">MÉTRICAS</h2><span class="meta">JANELA ATUAL vs. ANTERIOR</span></header>
+      <div class="kpis" id="kpis"></div>
+    </section>
 
-    <div class="main">
-      <aside class="feedcol">
-        <section class="card feed" aria-labelledby="feed-h">
-          <div class="card-h">
-            <div>
-              <h2 id="feed-h">Live Feed</h2>
-              <p class="muted small">Tudo que acontece, em tempo real</p>
-            </div>
-            <button type="button" class="btn" id="pause-btn" aria-pressed="false"></button>
-          </div>
-          <div class="chips" id="chips" role="group" aria-label="Filtrar eventos por tipo"></div>
-          <div class="resume" id="resume" hidden></div>
-          <div class="feed-scroll" id="feed-scroll">
-            <ol class="feed-list" id="feed" aria-live="polite" aria-relevant="additions"></ol>
-            <div class="empty" id="feed-empty" hidden></div>
-            <div class="sk-list" id="feed-sk">
-              <div class="sk-row"></div><div class="sk-row"></div><div class="sk-row"></div><div class="sk-row"></div><div class="sk-row"></div>
-            </div>
-            <button type="button" class="btn more" id="more-btn" hidden>Carregar mais</button>
-          </div>
-        </section>
-      </aside>
-
+    <div class="cols">
       <div class="leftcol">
-        <section class="card" aria-labelledby="act-h">
-          <div class="card-h">
-            <div><h2 id="act-h">Atividade</h2><p class="muted small" id="act-sub">Eventos por tipo ao longo do tempo</p></div>
-          </div>
-          <div class="chart-wrap">
-            <div id="chart-activity"></div>
+        <section class="sec" id="atividade" aria-labelledby="act-h">
+          <header class="sh"><span class="num">/02</span><h2 id="act-h">ATIVIDADE</h2><span class="meta">EVENTOS POR TIPO</span></header>
+          <div class="legend" id="act-legend"></div>
+          <div class="chart" id="chart-activity">
+            <div class="chart-plot" id="act-plot"></div>
+            <div class="chart-x" id="act-x"></div>
             <div class="empty overlay" id="act-empty" hidden>Sem atividade nesta janela</div>
           </div>
         </section>
 
+        <section class="sec" aria-labelledby="hm-h">
+          <header class="sh">
+            <span class="num">/03</span><h2 id="hm-h">RITMO DO TIME</h2>
+            <span class="meta">EVENTOS/HORA · 7 DIAS · UTC</span>
+            <span class="legend-hm" aria-hidden="true"><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i></span>
+          </header>
+          <div id="heatmap" class="heatmap"></div>
+        </section>
+
         <div class="pair">
-          <section class="card" aria-labelledby="pr-h">
-            <div class="card-h"><div><h2 id="pr-h">Pull Requests</h2><p class="muted small">Do aberto ao merge</p></div></div>
+          <section class="sec" id="prs" aria-labelledby="pr-h">
+            <header class="sh"><span class="num">/04</span><h2 id="pr-h">PULL REQUESTS</h2></header>
             <div id="pr-funnel" class="funnel"></div>
-            <p class="foot" id="pr-avg"></p>
+            <p class="foot" id="pr-avg">TEMPO MÉDIO ATÉ MERGE <b id="pr-avg-value">—</b></p>
           </section>
 
-          <section class="card" aria-labelledby="ci-h">
-            <div class="card-h"><div><h2 id="ci-h">Saúde do CI</h2><p class="muted small" id="ci-sub">Workflows na janela</p></div></div>
-            <div class="ci-top">
-              <div id="chart-ci" class="ci-donut"></div>
-              <div class="ci-stats" id="ci-stats"></div>
+          <section class="sec" id="ci" aria-labelledby="ci-h">
+            <header class="sh"><span class="num">/05</span><h2 id="ci-h">CI</h2><span class="meta">SYSTEM_STATUS</span></header>
+            <div class="status-box none" id="ci-status">
+              <span class="rate" id="ci-rate">—</span>
+              <span class="state" id="ci-state">SEM DADOS</span>
             </div>
+            <dl class="ci-stats">
+              <div><dt>SUCESSO</dt><dd id="ci-ok">0</dd></div>
+              <div><dt>FALHA</dt><dd id="ci-fail">0</dd></div>
+              <div><dt>DURAÇÃO_P50</dt><dd id="ci-p50">—</dd></div>
+            </dl>
             <div id="ci-wf" class="wf"></div>
             <div class="runs" id="ci-runs"></div>
           </section>
         </div>
-
-        <section class="card" aria-labelledby="hm-h">
-          <div class="card-h">
-            <div><h2 id="hm-h">Quando o time trabalha</h2><p class="muted small">Eventos por hora do dia, últimos 7 dias (UTC)</p></div>
-            <div class="legend-hm" aria-hidden="true"><span>menos</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>mais</span></div>
-          </div>
-          <div id="heatmap" class="heatmap"></div>
-        </section>
       </div>
+
+      <aside class="feedcol">
+        <section class="sec feed" aria-labelledby="feed-h">
+          <header class="sh">
+            <span class="num">/06</span><h2 id="feed-h">FEED AO VIVO</h2>
+            <button type="button" class="btn" id="pause-btn" aria-pressed="false">❚❚ PAUSAR</button>
+          </header>
+          <div class="chips" id="chips" role="group" aria-label="Filtrar eventos por tipo"></div>
+          <button type="button" class="resume" id="resume" hidden></button>
+          <div class="feed-scroll" id="feed-scroll">
+            <ol class="feed-list" id="feed" aria-live="polite" aria-relevant="additions"></ol>
+            <div class="empty" id="feed-empty" hidden></div>
+            <div class="empty" id="feed-sk">&gt; CARREGANDO<span class="cursor">_</span></div>
+            <button type="button" class="btn more" id="more-btn" hidden>CARREGAR MAIS ↓</button>
+          </div>
+        </section>
+      </aside>
     </div>
 
-    <section class="bottom">
-      <section class="card" aria-labelledby="tr-h">
-        <div class="card-h"><div><h2 id="tr-h">Top repositórios</h2><p class="muted small">Clique para filtrar</p></div></div>
+    <div class="bottom">
+      <section class="sec" aria-labelledby="tr-h">
+        <header class="sh"><span class="num">/07</span><h2 id="tr-h">TOP REPOSITÓRIOS</h2><span class="meta">CLIQUE P/ FILTRAR</span></header>
         <div id="top-repos" class="bars"></div>
       </section>
-      <section class="card" aria-labelledby="tc-h">
-        <div class="card-h"><div><h2 id="tc-h">Top contribuidores</h2><p class="muted small">Por eventos na janela</p></div></div>
+      <section class="sec" aria-labelledby="tc-h">
+        <header class="sh"><span class="num">/08</span><h2 id="tc-h">CONTRIBUIDORES</h2></header>
         <ol id="top-contrib" class="contrib"></ol>
       </section>
-      <section class="card" aria-labelledby="rl-h">
-        <div class="card-h"><div><h2 id="rl-h">Releases recentes</h2><p class="muted small">Versões publicadas</p></div></div>
+      <section class="sec" aria-labelledby="rl-h">
+        <header class="sh"><span class="num">/09</span><h2 id="rl-h">RELEASES</h2></header>
         <ol id="releases" class="tl"></ol>
       </section>
-    </section>
+    </div>
 
-    <footer class="foot-page muted small">ACME Consultoria · dados via webhooks do GitHub · atualizado <span id="gen-at">—</span></footer>
+    <footer class="foot-page">
+      <span>ACME CONSULTORIA · DADOS VIA WEBHOOKS DO GITHUB</span>
+      <span>ATUALIZADO <b id="gen-at">—</b></span>
+    </footer>
+    <div class="hazard" aria-hidden="true"></div>
   </main>
 
   <section class="expired" id="expired" hidden>
-    <div class="expired-card">
-      <div class="logo big" aria-hidden="true">L1</div>
-      <h1>Link expirado</h1>
+    <div class="expired-box brk">
+      <p class="eyebrow">/ERR_401</p>
+      <h1 class="display">LINK EXPIRADO</h1>
       <p>Abra <strong>/github</strong> no Discord para gerar um novo link de acesso.</p>
-      <p class="muted small">Por segurança, os links do dashboard expiram depois de algum tempo.</p>
+      <p class="muted">Por segurança, os links do dashboard expiram depois de algum tempo.</p>
     </div>
   </section>
 
