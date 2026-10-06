@@ -17,40 +17,21 @@ let refreshTimer = null;
 let stream = null;
 let backoff = 1000;
 let failures = 0;
-const charts = {};
+let feedStale = false;
+let summaryInterval;
 
 const $ = (id) => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// ---------- ícones (estilo lucide) ----------
-const ICONS = {
-  commit: '<circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/>',
-  pr: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/>',
-  merge: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
-  issue: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/>',
-  ok: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/>',
-  fail: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>',
-  tag: '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><circle cx="7.5" cy="7.5" r=".5"/>',
-  star: '<path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2L7 14.2 2 9.3l6.9-1z"/>',
-  fork: '<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9M12 12v3"/>',
-  other: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
-  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
-  pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
-  play: '<path d="m6 3 14 9-14 9z"/>',
-};
-const icon = (name) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 // ---------- helpers ----------
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
+function setText(id, text) { $(id).textContent = text; }
+
+const pad = (n) => String(n).padStart(2, '0');
+const clockOf = (date) => date.toISOString().slice(11, 19);
 
 function timeAgo(date) {
   const s = Math.max(0, (Date.now() - date.getTime()) / 1000);
@@ -77,14 +58,19 @@ function formatHours(hours) {
   return h ? `${h}h ${m}m` : `${m}m`;
 }
 
-function setText(id, text) { $(id).textContent = text; }
+// barra segmentada: `on` blocos acesos de `total`; classes opcionais por bloco
+function meter(on, total, cls = 'on', segs = 20) {
+  on = Number(on) || 0;
+  total = Number(total) || 0;
+  const filled = on > 0 ? Math.max(1, Math.round((on / Math.max(total, 1)) * segs)) : 0;
+  return `<span class="meter">${Array.from({ length: segs }, (_, i) => `<i${i < filled ? ` class="${cls}"` : ''}></i>`).join('')}</span>`;
+}
 
 // ---------- eventos: classificação e texto ----------
 function kindOf(e) {
-  const a = e.action;
   switch (e.type) {
     case 'push': case 'create': case 'delete': return 'push';
-    case 'pull_request': return a === 'merged' ? 'merged' : 'pr';
+    case 'pull_request': return e.action === 'merged' ? 'merged' : 'pr';
     case 'pull_request_review': return 'pr';
     case 'issues': case 'issue_comment': return 'issue';
     case 'workflow_run': return e.meta?.conclusion === 'success' ? 'ok' : 'fail';
@@ -95,15 +81,15 @@ function kindOf(e) {
   }
 }
 
-const KIND_ICON = { push: 'commit', pr: 'pr', merged: 'merge', issue: 'issue', ok: 'ok', fail: 'fail', release: 'tag', star: 'star', fork: 'fork', other: 'other' };
+const KIND_TAG = { push: 'PUSH', pr: 'PR', merged: 'MERGE', issue: 'ISSUE', ok: 'CI_OK', fail: 'CI_FAIL', release: 'REL', star: 'STAR', fork: 'FORK', other: 'EVT' };
 
 const CHIPS = [
-  { id: 'all', label: 'Todos', types: null },
-  { id: 'code', label: 'Código', types: ['push', 'create', 'delete'] },
-  { id: 'pr', label: 'PRs', types: ['pull_request', 'pull_request_review'] },
-  { id: 'issues', label: 'Issues', types: ['issues', 'issue_comment'] },
+  { id: 'all', label: 'TODOS', types: null },
+  { id: 'code', label: 'CÓDIGO', types: ['push', 'create', 'delete'] },
+  { id: 'pr', label: 'PRS', types: ['pull_request', 'pull_request_review'] },
+  { id: 'issues', label: 'ISSUES', types: ['issues', 'issue_comment'] },
   { id: 'ci', label: 'CI', types: ['workflow_run'] },
-  { id: 'release', label: 'Releases', types: ['release'] },
+  { id: 'release', label: 'RELEASES', types: ['release'] },
 ];
 
 function describe(e) {
@@ -148,10 +134,8 @@ function describe(e) {
 
 function avatarHtml(name, url) {
   const initials = esc((name || '?').slice(0, 2).toUpperCase());
-  const hue = [...(name || '?')].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 360, 0);
-  const fallback = `<span class="pic" style="background:hsl(${hue} 55% 42%)">${initials}</span>`;
-  if (!url) return fallback;
-  return `<img class="pic" src="${esc(url)}" alt="" loading="lazy" data-initials="${initials}" data-hue="${hue}">`;
+  if (!url) return `<span class="pic">${initials}</span>`;
+  return `<img class="pic" src="${esc(url)}" alt="" loading="lazy" data-initials="${initials}">`;
 }
 
 // imagem quebrada vira iniciais
@@ -160,16 +144,14 @@ document.addEventListener('error', (ev) => {
   if (img.tagName !== 'IMG' || !img.dataset.initials) return;
   const span = document.createElement('span');
   span.className = 'pic';
-  span.style.background = `hsl(${img.dataset.hue} 55% 42%)`;
   span.textContent = img.dataset.initials;
   img.replaceWith(span);
 }, true);
 
-// ---------- header ----------
+// ---------- header e hero ----------
 function renderHeader() {
-  if (!summary) return;
   const label = summary.owner_type === 'org' ? `Org ${summary.owner}` : `GitHub de ${summary.owner}`;
-  setText('title', `ACME · ${label}`);
+  setText('title', summary.owner.toUpperCase());
   document.title = `ACME · ${label}`;
 
   const select = $('repo-select');
@@ -180,45 +162,86 @@ function renderHeader() {
 }
 
 function renderLastActivity() {
-  setText('last-activity', lastActivity ? `última atividade ${timeAgo(lastActivity)}` : 'sem atividade ainda');
+  setText('last-activity', lastActivity ? `> última atividade ${timeAgo(lastActivity)}` : '> sem atividade ainda');
   document.querySelectorAll('time[data-ts]').forEach((t) => { t.textContent = timeAgo(new Date(t.dataset.ts)); });
 }
 
+function renderClock() {
+  setText('clock', clockOf(new Date()));
+}
+
 function setConnection(state) {
-  const labels = { live: 'Ao vivo', reconnecting: 'Reconectando…', offline: 'Offline' };
-  $('live-pill').className = `pill ${state}`;
+  const labels = { live: 'AO VIVO', reconnecting: 'RECONECTANDO…', offline: 'OFFLINE' };
+  $('live-pill').className = `hud-cell status ${state}`;
   setText('live-label', labels[state]);
+}
+
+function bucketTotals() {
+  const { buckets, series } = summary.timeline;
+  return buckets.map((_, i) => ACTIVITY_SERIES.reduce((sum, s) => sum + (Number(series[s.key]?.[i]) || 0), 0));
+}
+
+// prismas isométricos em wireframe: um por bucket da linha do tempo (6 x 4)
+function renderWireframe(totals) {
+  const cols = 6, rows = 4, tw = 30, th = 15, ox = 120, oy = 150;
+  const cells = totals.slice(-cols * rows);
+  while (cells.length < cols * rows) cells.unshift(0);
+  const max = Math.max(...cells, 1);
+  const p = (c, r, z = 0) => [ox + (c - r) * tw, oy + (c + r) * th - z];
+  const poly = (points, cls) => `<polygon class="${cls}" points="${points.join(' ')}"/>`;
+  const line = ([x1, y1], [x2, y2]) => `<line class="floor" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+
+  let svg = '';
+  for (let i = 0; i <= cols; i++) svg += line(p(i, 0), p(i, rows));
+  for (let i = 0; i <= rows; i++) svg += line(p(0, i), p(cols, i));
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const n = cells[r * cols + c];
+      const z = 2 + (n / max) * 95;
+      const [a, b, d, e] = [[c + 0.12, r + 0.12], [c + 0.88, r + 0.12], [c + 0.88, r + 0.88], [c + 0.12, r + 0.88]];
+      const hot = n === max && n > 0 ? 'hot' : '';
+      svg += poly([p(...e), p(...d), p(d[0], d[1], z), p(e[0], e[1], z)], `face ${hot}`);
+      svg += poly([p(...b), p(...d), p(d[0], d[1], z), p(b[0], b[1], z)], `face ${hot}`);
+      svg += poly([p(a[0], a[1], z), p(b[0], b[1], z), p(d[0], d[1], z), p(e[0], e[1], z)], `face top ${hot}`);
+    }
+  }
+  $('wire').innerHTML = svg;
+}
+
+function renderHero() {
+  const totals = bucketTotals();
+  renderWireframe(totals);
+  const rows = [
+    ['EVENTOS_', totals.reduce((a, b) => a + b, 0).toLocaleString('pt-BR')],
+    ['REPOS_', (summary.repos || []).length],
+    ['JANELA_', windowSize.toUpperCase()],
+  ];
+  $('readout').replaceChildren(...rows.map(([k, v]) => {
+    const div = document.createElement('div');
+    div.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: String(v) }));
+    return div;
+  }));
 }
 
 // ---------- KPIs ----------
 const KPI_DEFS = [
-  { key: 'commits', label: 'Commits', icon: 'commit', color: '#3B82F6' },
-  { key: 'prs_opened', label: 'PRs abertos', icon: 'pr', color: '#8B5CF6' },
-  { key: 'prs_merged', label: 'PRs merged', icon: 'merge', color: '#10B981' },
-  { key: 'issues_opened', label: 'Issues', icon: 'issue', color: '#F59E0B' },
-  { key: 'ci_success_rate', label: 'Sucesso de CI', icon: 'ok', color: '#10B981' },
-  { key: 'contributors', label: 'Contribuidores', icon: 'users', color: '#06B6D4' },
+  { key: 'commits', label: 'COMMITS' },
+  { key: 'prs_opened', label: 'PRS ABERTOS' },
+  { key: 'prs_merged', label: 'PRS MERGED' },
+  { key: 'issues_opened', label: 'ISSUES' },
+  { key: 'ci_success_rate', label: 'SUCESSO DE CI' },
+  { key: 'contributors', label: 'CONTRIBUIDORES' },
 ];
 
 function buildKpiTiles() {
-  $('kpis').innerHTML = KPI_DEFS.map((d) => `
-    <article class="card kpi">
-      <div class="kpi-top"><span>${d.label}</span>${icon(d.icon)}</div>
+  $('kpis').innerHTML = KPI_DEFS.map((d, i) => `
+    <article class="kpi">
+      <div class="kpi-top"><span>${pad(i + 1)} ${d.label}</span><span class="delta flat" id="kpi-${d.key}-delta">—</span></div>
       <div class="kpi-val" id="kpi-${d.key}">0</div>
-      <div class="kpi-row"><span class="delta flat" id="kpi-${d.key}-delta">—</span><span class="muted" id="kpi-${d.key}-extra"></span></div>
-      <div class="kpi-spark" id="kpi-${d.key}-spark"></div>
+      <div class="kpi-extra" id="kpi-${d.key}-extra"></div>
+      <div class="spark" id="kpi-${d.key}-spark" aria-hidden="true"></div>
     </article>`).join('');
-
-  KPI_DEFS.forEach((d) => {
-    charts[`spark-${d.key}`] = renderChart($(`kpi-${d.key}-spark`), {
-      chart: { type: 'area', height: 44, sparkline: { enabled: true }, animations: { enabled: !reducedMotion } },
-      series: [{ name: d.label, data: [] }],
-      colors: [d.color],
-      stroke: { curve: 'smooth', width: 2 },
-      fill: { type: 'gradient', gradient: { opacityFrom: 0.35, opacityTo: 0 } },
-      tooltip: { enabled: false },
-    });
-  });
 }
 
 function countUp(el, to, format) {
@@ -253,6 +276,12 @@ function setDelta(id, value, prev, isPercentagePoints) {
   el.textContent = `${{ up: '↑', down: '↓', flat: '=' }[dir]} ${dir === 'flat' ? '' : text}`.trim();
 }
 
+function sparkHtml(values) {
+  const nums = values.map((v) => Number(v) || 0);
+  const max = Math.max(...nums, 1);
+  return nums.map((v) => `<i style="height:${Math.max(6, (v / max) * 100)}%"></i>`).join('');
+}
+
 function renderKpis() {
   KPI_DEFS.forEach((d) => {
     const k = summary.kpis[d.key];
@@ -265,146 +294,91 @@ function renderKpis() {
       countUp(val, k.value, (n) => Math.round(n).toLocaleString('pt-BR'));
     }
     setDelta(`kpi-${d.key}-delta`, k.value, k.prev, isCi);
-    if (d.key === 'issues_opened') setText('kpi-issues_opened-extra', `${summary.kpis.issues_closed.value} fechadas`);
-    const spark = k.spark;
-    charts[`spark-${d.key}`]?.updateSeries([{ name: d.label, data: spark }]);
+    if (d.key === 'issues_opened') setText('kpi-issues_opened-extra', `${Number(summary.kpis.issues_closed.value)} fechadas`);
+    $(`kpi-${d.key}-spark`).innerHTML = sparkHtml(k.spark);
   });
 }
 
-// ---------- gráficos ----------
-function renderChart(el, options) {
-  if (typeof ApexCharts === 'undefined') return null;
-  const chart = new ApexCharts(el, options);
-  chart.render();
-  return chart;
-}
-
-function chartTheme() {
-  return {
-    chart: { foreColor: cssVar('--muted') },
-    grid: { borderColor: cssVar('--border') },
-    tooltip: { theme: document.documentElement.dataset.theme },
-  };
-}
-
+// ---------- atividade (barras empilhadas) ----------
 const ACTIVITY_SERIES = [
-  { key: 'push', name: 'Push', color: '#3B82F6' },
-  { key: 'pull_request', name: 'Pull requests', color: '#8B5CF6' },
-  { key: 'issues', name: 'Issues', color: '#F59E0B' },
-  { key: 'workflow_run', name: 'CI', color: '#10B981' },
-  { key: 'release', name: 'Releases', color: '#EAB308' },
-  { key: 'other', name: 'Outros', color: '#94A3B8' },
+  { key: 'push', name: 'Push', cls: 's1' },
+  { key: 'pull_request', name: 'Pull requests', cls: 's2' },
+  { key: 'issues', name: 'Issues', cls: 's3' },
+  { key: 'workflow_run', name: 'CI', cls: 's4' },
+  { key: 'release', name: 'Releases', cls: 's5' },
+  { key: 'other', name: 'Outros', cls: 's6' },
 ];
 
-function buildActivityChart() {
-  charts.activity = renderChart($('chart-activity'), {
-    ...chartTheme(),
-    chart: { type: 'area', stacked: true, height: 300, width: '100%', toolbar: { show: false }, background: 'transparent', foreColor: cssVar('--muted'), animations: { enabled: !reducedMotion } },
-    series: [],
-    colors: ACTIVITY_SERIES.map((s) => s.color),
-    stroke: { curve: 'smooth', width: 2 },
-    fill: { type: 'gradient', gradient: { opacityFrom: 0.5, opacityTo: 0.05 } },
-    dataLabels: { enabled: false },
-    xaxis: { type: 'datetime', labels: { datetimeUTC: false }, axisBorder: { show: false }, axisTicks: { show: false } },
-    yaxis: { labels: { formatter: (v) => Math.round(v) } },
-    legend: { position: 'top', horizontalAlign: 'left', markers: { radius: 12 } },
-    noData: { text: '' },
-  });
+function buildActivityLegend() {
+  $('act-legend').innerHTML = ACTIVITY_SERIES.map((s) => `<span><i class="${s.cls}"></i>${s.name}</span>`).join('');
+}
+
+function bucketLabel(date, withDate) {
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return withDate ? `${pad(date.getDate())}/${pad(date.getMonth() + 1)}` : time;
 }
 
 function renderActivity() {
   const { buckets, series } = summary.timeline;
-  const total = Object.values(series).flat().reduce((a, b) => a + b, 0);
-  $('act-empty').hidden = total > 0;
-  const times = buckets.map((b) => new Date(b).getTime());
-  const data = ACTIVITY_SERIES.map((s) => ({
-    name: s.name,
-    data: (series[s.key] || []).map((v, i) => [times[i], v]),
-  }));
-  charts.activity?.updateOptions({ series: data, tooltip: { x: { format: 'dd MMM HH:mm' } } }, false, false);
+  const totals = bucketTotals();
+  const max = Math.max(...totals, 1);
+  const dates = buckets.map((b) => new Date(b));
+  const withDate = dates.length > 1 && dates.at(-1) - dates[0] > 2 * 86400000;
+
+  $('act-empty').hidden = totals.some((n) => n > 0);
+  $('act-plot').innerHTML = `
+    <span class="y-label" style="bottom:100%">${max}</span>
+    <span class="y-label" style="bottom:50%">${Math.round(max / 2)}</span>
+    <span class="y-label" style="bottom:0">0</span>
+    ${dates.map((date, i) => {
+      const parts = ACTIVITY_SERIES.filter((s) => Number(series[s.key]?.[i]) > 0);
+      const tip = `${bucketLabel(date, withDate)} · ${totals[i]} evento${totals[i] === 1 ? '' : 's'}${parts.map((s) => ` · ${s.name} ${Number(series[s.key][i])}`).join('')}`;
+      const stack = parts.map((s) => `<i class="${s.cls}" style="height:${(Number(series[s.key][i]) / max) * 100}%"></i>`).join('');
+      return `<div class="col" data-tip="${esc(tip)}"><div class="stack">${stack}</div></div>`;
+    }).join('')}`;
+
+  const ticks = 6;
+  const picks = Array.from({ length: ticks }, (_, i) => dates[Math.round((i * (dates.length - 1)) / (ticks - 1))]).filter(Boolean);
+  $('act-x').innerHTML = picks.map((d) => `<span>${bucketLabel(d, withDate)}</span>`).join('');
 }
 
-function buildCiChart() {
-  charts.ci = renderChart($('chart-ci'), {
-    ...chartTheme(),
-    chart: { type: 'donut', height: 130, background: 'transparent', sparkline: { enabled: true }, animations: { enabled: !reducedMotion } },
-    series: [0, 0],
-    labels: ['Sucesso', 'Falha'],
-    colors: ['#10B981', '#EF4444'],
-    stroke: { width: 0 },
-    dataLabels: { enabled: false },
-    legend: { show: false },
-    plotOptions: {
-      pie: {
-        donut: {
-          size: '74%',
-          labels: {
-            show: true,
-            name: { show: false },
-            value: { show: false },
-            total: {
-              show: true,
-              label: '',
-              color: cssVar('--text'),
-              formatter: () => (summary?.ci.rate == null ? '—' : `${Math.round(summary.ci.rate)}%`),
-            },
-          },
-        },
-      },
-    },
-  });
-}
-
-function applyChartTheme() {
-  const theme = chartTheme();
-  Object.entries(charts).forEach(([name, chart]) => {
-    if (!chart || name.startsWith('spark-')) return;
-    chart.updateOptions(theme, false, false);
-  });
-  charts.ci?.updateOptions({ plotOptions: { pie: { donut: { labels: { total: { color: cssVar('--text') } } } } } }, false, false);
-}
-
-// ---------- cards de PR, CI, heatmap, rankings ----------
+// ---------- PRs, CI, heatmap, rankings ----------
 function renderPrs() {
   const p = summary.pr_stats;
   const open = Number(p.open), inReview = Number(p.in_review), merged = Number(p.merged);
   const max = Math.max(open, inReview, merged, 1);
-  const rows = [
-    ['Aberto', open, '#8B5CF6'],
-    ['Em review', inReview, '#F59E0B'],
-    ['Merged', merged, '#10B981'],
-  ];
-  $('pr-funnel').innerHTML = rows.map(([label, n, color]) => `
-    <div class="fn-row"><span>${label}</span>
-      <div class="fn-bar"><span style="width:${(n / max) * 100}%;background:${color}"></span></div>
-      <b>${n}</b></div>`).join('');
-  $('pr-avg').innerHTML = 'Tempo médio até merge: <b id="pr-avg-value"></b>';
+  const rows = [['ABERTO', open, 'on'], ['EM REVIEW', inReview, 'warn'], ['MERGED', merged, 'on solid']];
+  $('pr-funnel').innerHTML = rows.map(([label, n, cls]) => `
+    <div class="fn-row"><span>${label}</span>${meter(n, max, cls)}<b>${n}</b></div>`).join('');
   setText('pr-avg-value', formatHours(p.avg_merge_hours));
 }
 
 function renderCi() {
   const ci = summary.ci;
-  charts.ci?.updateSeries([ci.success, ci.failure]);
-
-  $('ci-stats').innerHTML = `
-    <div><span class="muted">Sucesso</span> <b style="color:var(--up)">${Number(ci.success)}</b></div>
-    <div><span class="muted">Falha</span> <b style="color:var(--down)">${Number(ci.failure)}</b></div>
-    <div><span class="muted">Duração p50</span> <b id="ci-p50"></b></div>`;
+  const box = $('ci-status');
+  const rate = ci.rate;
+  box.className = `status-box ${rate == null ? 'none' : rate >= 90 ? 'ok' : 'warn'}`;
+  setText('ci-rate', rate == null ? '—' : `${Math.round(rate)}%`);
+  setText('ci-state', rate == null ? 'SEM DADOS' : rate >= 90 ? 'TODOS OS SISTEMAS OPERACIONAIS' : 'DEGRADADO');
+  setText('ci-ok', Number(ci.success));
+  setText('ci-fail', Number(ci.failure));
   setText('ci-p50', formatDuration(ci.p50_duration_s));
 
   $('ci-wf').innerHTML = ci.workflows.length
     ? ci.workflows.map((w) => {
         const total = w.success + w.failure || 1;
-        return `<div class="wf-row"><div class="name"><span>${esc(w.name)}</span><span class="muted">${w.success}/${w.success + w.failure}</span></div>
-          <div class="wf-bar"><span class="ok" style="width:${(w.success / total) * 100}%"></span><span class="bad" style="width:${(w.failure / total) * 100}%"></span></div></div>`;
+        const segs = 20;
+        const okSegs = Math.round((w.success / total) * segs);
+        const blocks = Array.from({ length: segs }, (_, i) => `<i class="${i < okSegs ? 'on' : 'bad'}"></i>`).join('');
+        return `<div class="wf-row"><div class="name"><span>${esc(w.name)}</span><span class="muted">${Number(w.success)}/${Number(w.success + w.failure)}</span></div><span class="meter">${blocks}</span></div>`;
       }).join('')
     : '<div class="empty">Nenhum workflow executado na janela</div>';
 
   $('ci-runs').innerHTML = ci.recent.length
-    ? `<span>Últimos runs</span>` + ci.recent.map((r) => {
-        const color = r.conclusion === 'success' ? 'var(--merged)' : r.conclusion === 'failure' ? 'var(--fail)' : 'var(--other)';
+    ? `<span class="runs-k">ÚLTIMOS_RUNS</span>` + ci.recent.map((r) => {
+        const cls = r.conclusion === 'success' ? 'ok' : r.conclusion === 'failure' ? 'bad' : 'other';
         const tip = `${r.name} · ${r.repo} · ${r.conclusion} · ${timeAgo(new Date(r.ts))}`;
-        return `<a class="run" href="${esc(r.url || '#')}" target="_blank" rel="noopener" style="background:${color}" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></a>`;
+        return `<a class="run ${cls}" href="${esc(r.url || '#')}" target="_blank" rel="noopener" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></a>`;
       }).join('')
     : '';
 }
@@ -413,17 +387,18 @@ const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 function renderHeatmap() {
   const rows = summary.heatmap;
-  const max = Math.max(1, ...rows.flatMap((r) => r.hours));
+  const max = Math.max(1, ...rows.flatMap((r) => r.hours.map(Number)));
   let html = '<span></span>';
-  for (let h = 0; h < 24; h++) html += `<span class="hm-hour">${h % 6 === 0 ? h : ''}</span>`;
+  for (let h = 0; h < 24; h++) html += `<span class="hm-hour">${h % 6 === 0 ? pad(h) : ''}</span>`;
   rows.forEach((row) => {
     const d = new Date(`${row.date}T00:00:00Z`);
-    const label = `${WEEKDAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, '0')}`;
-    html += `<span class="hm-label">${label}</span>`;
-    row.hours.forEach((n, h) => {
+    const label = `${WEEKDAYS[d.getUTCDay()]} ${pad(d.getUTCDate())}`;
+    html += `<span class="hm-label">${esc(label)}</span>`;
+    row.hours.forEach((value, h) => {
+      const n = Number(value) || 0;
       const level = n === 0 ? 0 : Math.max(1, Math.ceil((n / max) * 4));
-      const tip = `${label}, ${String(h).padStart(2, '0')}h UTC: ${n} evento${n === 1 ? '' : 's'}`;
-      html += `<span class="hm-cell l${level}" data-tip="${tip}"></span>`;
+      const tip = `${label}, ${pad(h)}h UTC: ${n} evento${n === 1 ? '' : 's'}`;
+      html += `<span class="hm-cell l${level}" data-tip="${esc(tip)}"></span>`;
     });
   });
   $('heatmap').innerHTML = html;
@@ -435,8 +410,8 @@ function renderTopRepos() {
   $('top-repos').innerHTML = list.length
     ? list.map((r) => `
         <button type="button" class="bar-row" data-repo="${esc(r.repo)}">
-          <div class="name"><span class="mono">${esc(r.repo)}</span><b>${r.count}</b></div>
-          <div class="bar-track"><span style="width:${(r.count / max) * 100}%"></span></div>
+          <span class="name"><span>${esc(r.repo)}</span><b>${Number(r.count)}</b></span>
+          ${meter(r.count, max)}
         </button>`).join('')
     : '<div class="empty">Nenhum repositório com atividade</div>';
 }
@@ -444,7 +419,7 @@ function renderTopRepos() {
 function renderTopContributors() {
   const list = summary.top_contributors;
   $('top-contrib').innerHTML = list.length
-    ? list.map((c) => `<li><span class="av">${avatarHtml(c.actor, c.avatar)}</span><span>${esc(c.actor)}</span><b>${c.count}</b></li>`).join('')
+    ? list.map((c, i) => `<li><span class="idx">${pad(i + 1)}</span><span class="av">${avatarHtml(c.actor, c.avatar)}</span><span class="who">${esc(c.actor)}</span><b>${Number(c.count)}</b></li>`).join('')
     : '<li class="empty">Nenhum contribuidor na janela</li>';
 }
 
@@ -453,7 +428,7 @@ function renderReleases() {
   $('releases').innerHTML = list.length
     ? list.map((r) => `
         <li><a href="${esc(r.url || '#')}" target="_blank" rel="noopener">
-          <span class="tag">${esc(r.tag)}</span> <span class="muted">${esc(r.name && r.name !== r.tag ? r.name : '')}</span><br>
+          <span class="tagname">${esc(r.tag)}</span><span class="muted">${esc(r.name && r.name !== r.tag ? r.name : '')}</span>
           <span class="muted small"><code>${esc(r.repo)}</code> · ${timeAgo(new Date(r.ts))}</span></a></li>`).join('')
     : '<li class="empty">Nenhuma release recente</li>';
 }
@@ -472,8 +447,9 @@ function matchesFilters(e) {
 function feedItemHtml(e, isNew) {
   const kind = kindOf(e);
   const inner = `
-    <span class="av">${avatarHtml(e.actor, e.actor_avatar)}<span class="ty k-${kind}">${icon(KIND_ICON[kind])}</span></span>
-    <span class="ev-body">${describe(e)}<time class="ev-time" data-ts="${esc(e.ts)}">${timeAgo(new Date(e.ts))}</time></span>`;
+    <span class="ev-t">${clockOf(new Date(e.ts))}</span>
+    <span class="tag k-${kind}">${KIND_TAG[kind]}</span>
+    <span class="ev-body">${describe(e)} <time class="ev-time" data-ts="${esc(e.ts)}">${timeAgo(new Date(e.ts))}</time></span>`;
   const cls = `ev${isNew ? ' new' : ''}`;
   return e.url
     ? `<li><a class="${cls}" href="${esc(e.url)}" target="_blank" rel="noopener">${inner}</a></li>`
@@ -488,18 +464,18 @@ function renderFeed() {
   empty.hidden = visible.length > 0;
   if (!visible.length) {
     empty.innerHTML = events.length
-      ? 'Nenhum evento para esse filtro'
-      : 'Nenhum evento ainda — configure o webhook<small>No GitHub: Settings → Webhooks → aponte para <code>/webhooks/github</code></small>';
+      ? '> NENHUM EVENTO PARA ESSE FILTRO'
+      : '> NENHUM EVENTO AINDA<small>No GitHub: Settings → Webhooks → aponte para <code>/webhooks/github</code></small>';
   }
   $('more-btn').hidden = nextBefore == null;
 }
 
 function renderPauseState() {
-  $('pause-btn').innerHTML = paused ? `${icon('play')} Retomar` : `${icon('pause')} Pausar`;
+  setText('pause-btn', paused ? '▶ RETOMAR' : '❚❚ PAUSAR');
   $('pause-btn').setAttribute('aria-pressed', paused);
   const resume = $('resume');
   resume.hidden = !paused || buffered.length === 0;
-  resume.textContent = `+${buffered.length} novos — clique para ver`;
+  resume.textContent = `+${buffered.length} NOVOS — CLIQUE PARA VER`;
 }
 
 function insertLiveEvents(list) {
@@ -551,13 +527,13 @@ function showExpired() {
   stream?.close();
   clearInterval(summaryInterval);
   $('app').hidden = true;
-  document.querySelector('.hdr').hidden = true;
+  $('hud').hidden = true;
   $('expired').hidden = false;
 }
 
 function showBanner(text) {
   const b = $('err-banner');
-  b.textContent = text;
+  b.textContent = text ? `! ${text}` : '';
   b.hidden = !text;
 }
 
@@ -583,6 +559,7 @@ function renderSummary() {
   const firstLoad = document.body.classList.contains('loading');
   document.body.classList.remove('loading');
   renderHeader();
+  renderHero();
   renderKpis();
   renderActivity();
   renderPrs();
@@ -592,7 +569,7 @@ function renderSummary() {
   renderTopContributors();
   renderReleases();
 
-  // o feed só é recarregado quando não há pausa e (primeira carga ou filtro mudou)
+  // o feed só é recarregado quando (primeira carga ou filtro mudou)
   if (firstLoad || feedStale) {
     events = [...summary.recent];
     events.forEach((e) => seenIds.add(e.id));
@@ -607,7 +584,6 @@ function renderSummary() {
   renderLastActivity();
 }
 
-let feedStale = false;
 function reload() {
   feedStale = true;
   void loadSummary();
@@ -639,17 +615,10 @@ function connect() {
 }
 
 // ---------- tema ----------
-function renderThemeButton() {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  $('theme-btn').innerHTML = icon(dark ? 'sun' : 'moon');
-}
-
 function toggleTheme() {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('acme-gh-theme', next); } catch { /* sem storage */ }
-  renderThemeButton();
-  applyChartTheme();
 }
 
 // ---------- eventos de UI ----------
@@ -706,20 +675,17 @@ function setupEvents() {
 }
 
 // ---------- início ----------
-let summaryInterval;
-
 function init() {
-  renderThemeButton();
   buildChips();
   renderPauseState();
   buildKpiTiles();
-  buildActivityChart();
-  buildCiChart();
+  buildActivityLegend();
   setupEvents();
+  renderClock();
   void loadSummary();
   connect();
   summaryInterval = setInterval(loadSummary, 60000);
-  setInterval(renderLastActivity, 1000);
+  setInterval(() => { renderClock(); renderLastActivity(); }, 1000);
 }
 
 init();
