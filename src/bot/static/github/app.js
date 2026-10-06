@@ -217,7 +217,11 @@ function renderHero() {
     ['REPOS_', (summary.repos || []).length],
     ['JANELA_', windowSize.toUpperCase()],
   ];
-  $('readout').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  $('readout').replaceChildren(...rows.map(([k, v]) => {
+    const div = document.createElement('div');
+    div.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: String(v) }));
+    return div;
+  }));
 }
 
 // ---------- KPIs ----------
