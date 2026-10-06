@@ -95,3 +95,23 @@ def test_stream_requer_cookie_e_entrega_eventos(store):
         resp.close()
 
     run_with_client(scenario)
+
+
+def test_api_day(store, monkeypatch):
+    monkeypatch.setattr(gr.settings, "github_owner", "acme")
+    monkeypatch.setattr(gr.settings, "github_owner_type", "user")
+
+    async def scenario(c):
+        assert (await c.get("/api/github/day")).status == 401
+        cookies = {"gh_dash": dashboard_auth.sign("1", 60)}
+        assert (await c.get("/api/github/day?date=ontem", cookies=cookies)).status == 400
+
+        today = await (await c.get("/api/github/day", cookies=cookies)).json()
+        assert today["is_today"] is True and today["owner"] == "acme"
+        assert set(today) >= {"date", "totals", "members", "inactive", "events"}
+        assert today["totals"]["commits"] == 0 and today["inactive"] == []
+
+        past = await (await c.get("/api/github/day?date=2020-01-02", cookies=cookies)).json()
+        assert past["date"] == "2020-01-02" and past["is_today"] is False
+
+    run_with_client(scenario)

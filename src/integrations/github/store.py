@@ -79,6 +79,23 @@ def _kpis(events: list[GitHubEvent]) -> dict:
     }
 
 
+def _day_counts(events: list[GitHubEvent]) -> dict:
+    """Contadores do dia (totais ou de uma pessoa)."""
+    count = Counter((e.type, e.action) for e in events)
+    ci = [e.meta.get("conclusion") for e in events if e.type == "workflow_run"]
+    return {
+        "commits": sum(e.meta.get("commits") or 0 for e in events if e.type == "push"),
+        "pushes": sum(1 for e in events if e.type == "push"),
+        "prs_opened": count[("pull_request", "opened")],
+        "merges": count[("pull_request", "merged")],
+        "reviews": sum(1 for e in events if e.type == "pull_request_review"),
+        "issues": count[("issues", "opened")],
+        "ci_ok": ci.count("success"),
+        "ci_fail": ci.count("failure"),
+        "releases": sum(1 for e in events if e.type == "release"),
+    }
+
+
 def _slice_events(events: list[GitHubEvent], start: datetime, span: timedelta, parts: int) -> list[list[GitHubEvent]]:
     """Distribui os eventos em `parts` fatias iguais de [start, start+span)."""
     slices: list[list[GitHubEvent]] = [[] for _ in range(parts)]
@@ -199,6 +216,31 @@ class GitHubStore:
             "repos": [r["repo"] for r in self._query(
                 "SELECT DISTINCT repo FROM events WHERE repo IS NOT NULL ORDER BY repo")],
             "recent": [e.to_dict() for e in self.events(repo=repo, limit=50)],
+        }
+
+    def day(self, start_utc: datetime, end_utc: datetime) -> dict:
+        """Eventos de [start_utc, end_utc) agregados por tipo e por pessoa (sem bots nos membros)."""
+        rows = self._query("SELECT * FROM events WHERE ts >= ? AND ts < ? ORDER BY ts, id",
+                           (_iso(start_utc.astimezone(timezone.utc)), _iso(end_utc.astimezone(timezone.utc))))
+        events = [_row_to_event(r) for r in rows]
+
+        by_actor: dict[str, list[GitHubEvent]] = {}
+        for e in events:
+            if e.actor and not e.actor.endswith("[bot]"):
+                by_actor.setdefault(e.actor, []).append(e)
+        members = [{
+            "actor": actor,
+            "avatar": next((e.actor_avatar for e in reversed(actor_events) if e.actor_avatar), None),
+            "last_ts": actor_events[-1].ts,
+            "counts": _day_counts(actor_events),
+            "recent": [e.to_dict() for e in reversed(actor_events[-3:])],
+        } for actor, actor_events in by_actor.items()]
+        members.sort(key=lambda m: m["last_ts"], reverse=True)
+
+        return {
+            "totals": _day_counts(events),
+            "members": members,
+            "events": [e.to_dict() for e in reversed(events)],
         }
 
     @staticmethod
