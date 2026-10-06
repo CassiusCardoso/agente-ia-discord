@@ -90,6 +90,7 @@ a.row:hover { background: var(--hover); }
 .tag { font: 500 11px var(--mono); letter-spacing: .04em; color: var(--muted); }
 .tag.push, .tag.merge, .tag.ok { color: var(--green); }
 .tag.pr, .tag.review, .tag.issue { color: var(--text); }
+.tag.branch, .tag.comment { color: var(--muted); }
 .tag.release { color: var(--amber); }
 .tag.fail { color: var(--red); }
 .what { min-width: 0; overflow-wrap: anywhere; }
