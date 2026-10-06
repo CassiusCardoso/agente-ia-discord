@@ -60,6 +60,8 @@ function formatHours(hours) {
 
 // barra segmentada: `on` blocos acesos de `total`; classes opcionais por bloco
 function meter(on, total, cls = 'on', segs = 20) {
+  on = Number(on) || 0;
+  total = Number(total) || 0;
   const filled = on > 0 ? Math.max(1, Math.round((on / Math.max(total, 1)) * segs)) : 0;
   return `<span class="meter">${Array.from({ length: segs }, (_, i) => `<i${i < filled ? ` class="${cls}"` : ''}></i>`).join('')}</span>`;
 }
@@ -381,17 +383,18 @@ const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 function renderHeatmap() {
   const rows = summary.heatmap;
-  const max = Math.max(1, ...rows.flatMap((r) => r.hours));
+  const max = Math.max(1, ...rows.flatMap((r) => r.hours.map(Number)));
   let html = '<span></span>';
   for (let h = 0; h < 24; h++) html += `<span class="hm-hour">${h % 6 === 0 ? pad(h) : ''}</span>`;
   rows.forEach((row) => {
     const d = new Date(`${row.date}T00:00:00Z`);
     const label = `${WEEKDAYS[d.getUTCDay()]} ${pad(d.getUTCDate())}`;
-    html += `<span class="hm-label">${label}</span>`;
-    row.hours.forEach((n, h) => {
+    html += `<span class="hm-label">${esc(label)}</span>`;
+    row.hours.forEach((value, h) => {
+      const n = Number(value) || 0;
       const level = n === 0 ? 0 : Math.max(1, Math.ceil((n / max) * 4));
-      const tip = `${label}, ${pad(h)}h UTC: ${Number(n)} evento${n === 1 ? '' : 's'}`;
-      html += `<span class="hm-cell l${level}" data-tip="${tip}"></span>`;
+      const tip = `${label}, ${pad(h)}h UTC: ${n} evento${n === 1 ? '' : 's'}`;
+      html += `<span class="hm-cell l${level}" data-tip="${esc(tip)}"></span>`;
     });
   });
   $('heatmap').innerHTML = html;
