@@ -8,19 +8,23 @@ O webhook não usa cookie: é protegido pela assinatura HMAC.
 import asyncio
 import json
 import time
+from datetime import date, datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
 from src.config import settings
 from src.core import dashboard_auth
 from src.integrations.github.broker import broker
+from src.integrations.github.client import GitHubError, get_github_client
 from src.integrations.github.store import get_store
 from src.integrations.github.webhook import normalize, verify_signature
 
 COOKIE = "gh_dash"
 STATIC_DIR = (Path(__file__).parent / "static" / "github").resolve()
 PING_SECONDS = 15
+DAY_TZ = ZoneInfo("America/Sao_Paulo")
 
 EXPIRED_HTML = """<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -111,6 +115,36 @@ async def handle_events(request: web.Request) -> web.Response:
     return web.json_response({"events": [e.to_dict() for e in events], "next_before": next_before})
 
 
+def _inactive_members(active: set[str]) -> list[str]:
+    if settings.github_owner_type != "org":
+        return []
+    try:
+        members = get_github_client().list_org_members()
+    except GitHubError:
+        return []
+    return sorted(m for m in members if m not in active)
+
+
+async def handle_day(request: web.Request) -> web.Response:
+    if not _authorized(request):
+        return _unauthorized_json()
+    today = datetime.now(DAY_TZ).date()
+    try:
+        day = date.fromisoformat(request.query["date"]) if "date" in request.query else today
+    except ValueError:
+        return web.json_response({"error": "invalid date"}, status=400)
+
+    start = datetime.combine(day, dt_time.min, DAY_TZ)
+    end = datetime.combine(day + timedelta(days=1), dt_time.min, DAY_TZ)
+    data = await asyncio.to_thread(get_store().day, start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+    inactive = await asyncio.to_thread(_inactive_members, {m["actor"] for m in data["members"]})
+    return web.json_response({
+        "date": day.isoformat(), "is_today": day == today,
+        "owner": settings.github_owner, "owner_type": settings.github_owner_type,
+        **data, "inactive": inactive,
+    })
+
+
 def _sse(event: dict) -> bytes:
     return f"id: {event['id']}\nevent: gh\ndata: {json.dumps(event)}\n\n".encode()
 
@@ -157,3 +191,4 @@ def register_github_routes(app: web.Application) -> None:
     app.router.add_get("/github/static/{name:.+}", handle_static)
     app.router.add_get("/api/github/summary", handle_summary)
     app.router.add_get("/api/github/events", handle_events)
+    app.router.add_get("/api/github/day", handle_day)

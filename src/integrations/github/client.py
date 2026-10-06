@@ -37,6 +37,8 @@ REST_EVENT_TYPES = {
     "MemberEvent": "member",
 }
 
+MEMBERS_TTL = 3600
+
 UNAVAILABLE = "GitHub indisponível no momento."
 
 
@@ -53,6 +55,7 @@ class GitHubClient:
         self.owner = owner
         self.owner_type = owner_type
         self._session = session if session is not None else requests.Session()
+        self._members_cache: Optional[tuple[float, list[str]]] = None
         self._session.headers.update({
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
@@ -100,6 +103,21 @@ class GitHubClient:
             if len(batch) < PER_PAGE:
                 return repos
             page += 1
+
+    def list_org_members(self) -> list[str]:
+        """Logins dos membros da org (cache de 1h). Falhas viram lista vazia."""
+        if self.owner_type != "org":
+            return []
+        cached = self._members_cache
+        if cached and time.monotonic() - cached[0] < MEMBERS_TTL:
+            return cached[1]
+        try:
+            members = self._get(f"/orgs/{self.owner}/members", {"per_page": PER_PAGE}, "github_org_members")
+        except GitHubError:
+            return []
+        logins = [m["login"] for m in members if m.get("login")]
+        self._members_cache = (time.monotonic(), logins)
+        return logins
 
     def backfill_events(self, limit: int = 300) -> list[GitHubEvent]:
         """Eventos recentes do owner, do mais antigo ao mais novo."""

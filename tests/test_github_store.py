@@ -59,3 +59,37 @@ def test_filtro_repo_events_e_prune(store):
     assert len(store.since_id(1)) == 1
     store.insert(make("old", "push", hours_ago=24 * 40))
     assert store.prune(30) == 1
+
+
+BRT = timezone(timedelta(hours=-3))
+
+
+def at(delivery, local, type, action=None, actor="cassius", **meta):
+    ts = local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return GitHubEvent(None, delivery, type, action, "api", actor, f"https://a/{actor}", "t", "u", ts, meta)
+
+
+def test_day_agrega_por_pessoa_e_tipo(store):
+    d = datetime(2026, 10, 2, 10, 0, tzinfo=BRT)
+    store.insert(at("1", d, "push", actor="ana", commits=3))
+    store.insert(at("2", d + timedelta(hours=1), "push", actor="ana", commits=2))
+    store.insert(at("3", d + timedelta(hours=2), "pull_request", "opened", actor="bia", number=1))
+    store.insert(at("4", d + timedelta(hours=3), "workflow_run", "completed", actor="bia", conclusion="failure"))
+    store.insert(at("5", d + timedelta(hours=4), "push", actor="dependabot[bot]", commits=1))
+
+    day = store.day(d.replace(hour=0), d.replace(hour=0) + timedelta(days=1))
+    assert day["totals"]["commits"] == 6 and day["totals"]["pushes"] == 3
+    assert day["totals"]["prs_opened"] == 1 and day["totals"]["ci_fail"] == 1
+    assert [m["actor"] for m in day["members"]] == ["bia", "ana"]  # mais recente primeiro, sem o bot
+    ana = day["members"][1]
+    assert ana["counts"]["commits"] == 5 and ana["avatar"] == "https://a/ana" and len(ana["recent"]) == 2
+    assert len(day["events"]) == 5 and day["events"][0]["actor"] == "dependabot[bot]"
+
+
+def test_day_respeita_fuso_de_sao_paulo(store):
+    start = datetime(2026, 10, 2, 0, 0, tzinfo=BRT)
+    end = start + timedelta(days=1)
+    store.insert(at("1", datetime(2026, 10, 2, 23, 30, tzinfo=BRT), "push", commits=1))  # 02:30 UTC do dia 3
+    store.insert(at("2", datetime(2026, 10, 3, 0, 30, tzinfo=BRT), "push", commits=1))
+    assert store.day(start, end)["totals"]["pushes"] == 1
+    assert store.day(end, end + timedelta(days=1))["totals"]["pushes"] == 1
