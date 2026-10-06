@@ -40,15 +40,17 @@ Projeto prático para construção de um agente inteligente multimodal e multife
 
 ## 🐙 GitHub Tracker (dashboard ao vivo + `/github`)
 
-O comando `/github` (ou o botão "🐙 GitHub" do menu) responde, só para quem o abriu, com o resumo das últimas 24h e um link assinado (com expiração) para o dashboard em `/github`. Os eventos chegam por webhook e são gravados em SQLite.
+O comando `/github` (ou o botão "🐙 GitHub" do menu) responde, só para quem o abriu, com o resumo das últimas 24h e um link assinado (com expiração) para o dashboard em `/github`. Os eventos chegam por um **GitHub App** e são gravados em SQLite.
 
 1. **Variáveis de ambiente** (veja `.env.example`): `GITHUB_OWNER`, `GITHUB_OWNER_TYPE` (`user` ou `org`), `GITHUB_TOKEN`, `GITHUB_WEBHOOK_SECRET`, `DASHBOARD_SIGNING_KEY`, `PUBLIC_BASE_URL` (se vazio, usa `RAILWAY_PUBLIC_DOMAIN`), `GITHUB_DB_PATH`, `GITHUB_DASHBOARD_TTL_MIN`, `GITHUB_RETENTION_DAYS`.
+   O `GITHUB_TOKEN` só é usado para o histórico inicial ao subir o bot. Com token fine-grained esse histórico só traz atividade pública; para incluir repositórios privados use um token classic com escopo `repo`.
 2. **Railway:** crie um Volume montado em `/data` (o filesystem é efêmero) e mantenha 1 réplica (o broker do SSE é em memória).
-3. **Webhooks:** conta pessoal não tem webhook de conta, só por repositório. Com o token (fine-grained, "Webhooks: read/write"):
-   ```bash
-   python scripts/register_github_webhooks.py --dry-run   # confere
-   python scripts/register_github_webhooks.py             # cria/atualiza (idempotente)
-   python scripts/register_github_webhooks.py --remove    # remove
-   ```
-   Rode de novo quando surgir um repositório novo.
-4. **Migrar para uma organização:** troque `GITHUB_OWNER` e `GITHUB_OWNER_TYPE=org`, peça ao owner o webhook da org (`https://<domínio>/webhooks/github`, JSON, mesmo secret) e remova os webhooks por repo com `--remove`.
+3. **GitHub App** (Settings → Developer settings → GitHub Apps → New GitHub App):
+   - Homepage URL: `https://<domínio>`; Webhook URL: `https://<domínio>/webhooks/github`; Webhook secret: o mesmo `GITHUB_WEBHOOK_SECRET`.
+   - OAuth, Device Flow e Callback URL: desmarcados/vazios. Private key não é necessária.
+   - Repository permissions (Read-only): Actions, Contents, Issues, Metadata, Pull requests. Todo o resto em "No access".
+   - Eventos: Create, Delete, Fork, Issue comment, Issues, Pull request, Pull request review, Push, Release, Repository, Star, Workflow run.
+   - Instale na conta com **All repositories**: repositórios novos entram sozinhos. Confira as entregas em Advanced → Recent Deliveries.
+4. **Migrar para uma organização:** troque `GITHUB_OWNER` e `GITHUB_OWNER_TYPE=org` e instale o app na org (transfira o app para a org ou peça ao owner para criar um igual seguindo o passo 3).
+
+`scripts/register_github_webhooks.py` é a alternativa sem app (um webhook por repositório, sem cobrir repositórios novos). Serve também para remover esses webhooks: `--dry-run` para conferir, `--remove` para remover.
