@@ -103,7 +103,7 @@ def test_describe_chain_and_provider_for_model(cfg, monkeypatch):
     monkeypatch.setattr(settings, "llm_chain", "gemini,groq")
     monkeypatch.setattr(settings, "default_model", "gemini-3.1-flash-lite")
     monkeypatch.setattr(settings, "groq_model", "openai/gpt-oss-120b")
-    assert describe_chain() == "gemini:gemini-3.1-flash-lite → groq:openai/gpt-oss-120b"
+    assert describe_chain() == "gemini:gemini-3.1-flash-lite -> groq:openai/gpt-oss-120b"
     assert provider_for_model("gemini-3.1-flash-lite") == "gemini"
     assert provider_for_model("models/gemini-3.5-flash") == "gemini"
     assert provider_for_model("openai/gpt-oss-120b") == "groq"

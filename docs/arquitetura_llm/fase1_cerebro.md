@@ -64,7 +64,7 @@ ANTHROPIC_MODEL=claude-haiku-4-5
 
 **Atenção:** o plano grátis do Gemini usa os dados enviados para treino. Como o bot consulta documentos internos, a chave precisa ser de um projeto com faturamento.
 
-Ao subir, o bot imprime a cadeia efetiva, por exemplo: `Cadeia de LLM: gemini:gemini-3.1-flash-lite → groq:openai/gpt-oss-120b | Fallback=True`.
+Ao subir, o bot imprime a cadeia efetiva, por exemplo: `Cadeia de LLM: gemini:gemini-3.1-flash-lite -> groq:openai/gpt-oss-120b | Fallback=True`.
 
 ## 4. Como ler os logs
 

@@ -139,11 +139,11 @@ def get_llm_chain(
 
 
 def describe_chain() -> str:
-    """Texto legível da cadeia ativa, ex.: 'gemini:gemini-3.1-flash-lite → groq:openai/gpt-oss-120b'."""
+    """Texto legível da cadeia ativa, ex.: 'gemini:gemini-3.1-flash-lite -> groq:openai/gpt-oss-120b'."""
     names = resolve_chain_names()
     if not names:
         return "(nenhum provedor com chave configurada)"
-    return " → ".join(f"{n}:{_model_for(n)}" for n in names)
+    return " -> ".join(f"{n}:{_model_for(n)}" for n in names)
 
 
 def provider_for_model(model_name: Optional[str]) -> Optional[str]:
