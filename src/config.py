@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     # Resiliência: Fallback automático entre provedores (Multi-Provider Fallback)
     enable_llm_fallbacks: bool = Field(default=True, alias="ENABLE_LLM_FALLBACKS")
     
+    # Loop do agente e memória (Fase 2): limites contra execução fugitiva e corte de histórico
+    agent_max_model_calls: int = Field(default=4, ge=1, alias="AGENT_MAX_MODEL_CALLS")
+    agent_max_tool_calls: int = Field(default=3, ge=1, alias="AGENT_MAX_TOOL_CALLS")
+    agent_history_messages: int = Field(default=8, ge=2, alias="AGENT_HISTORY_MESSAGES")
+    agent_timeout_s: float = Field(default=60.0, gt=0, alias="AGENT_TIMEOUT_S")
+    agent_thread_ttl_h: float = Field(default=12.0, gt=0, alias="AGENT_THREAD_TTL_H")
+
     # Discord
     discord_bot_token: Optional[str] = Field(default=None, alias="DISCORD_BOT_TOKEN")
     

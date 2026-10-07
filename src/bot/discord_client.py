@@ -19,7 +19,10 @@ from typing import List, Optional
 import discord
 from discord import app_commands
 from src.config import settings
+from langgraph.checkpoint.memory import InMemorySaver
 from src.agent.graph import create_agent
+from src.agent.memory import ThreadExpiry
+from src.agent.runtime import AgentTimeoutError, invoke_with_timeout
 from src.core.llm_factory import format_message_content, describe_chain
 from src.core.llm_telemetry import summarize_turn_usage
 from src.core.security import security_guardrails
@@ -66,7 +69,10 @@ def split_discord_response(text: str, max_chars: int = 1900) -> List[str]:
 class EnterpriseAIBot(discord.Client):
     def __init__(self, **options):
         super().__init__(**options)
-        self.agent = create_agent()
+        # Checkpointer explícito: o ThreadExpiry apaga as threads inativas (TTL) para conter a RAM
+        self.checkpointer = InMemorySaver()
+        self.agent = create_agent(checkpointer=self.checkpointer)
+        self.thread_expiry = ThreadExpiry(self.checkpointer, ttl_hours=settings.agent_thread_ttl_h)
         self.tree = app_commands.CommandTree(self)
         register_jira_command(self.tree)
         register_github_command(self.tree)
@@ -236,9 +242,14 @@ class EnterpriseAIBot(discord.Client):
         async with target_channel.typing():
             try:
                 # Invocação assíncrona do agente LangGraph
-                response = await self.agent.ainvoke(
+                # (com prazo máximo: se o provedor travar, o "digitando..." não dura para sempre)
+                self.thread_expiry.touch(session_id)
+                self.thread_expiry.maybe_sweep()
+                response = await invoke_with_timeout(
+                    self.agent,
                     {"messages": [("user", prompt_para_agente)]},
-                    config=config
+                    config,
+                    settings.agent_timeout_s,
                 )
                 t_agent_end = time.time()
                 inference_time = t_agent_end - t_agent_start
@@ -283,6 +294,24 @@ class EnterpriseAIBot(discord.Client):
                 
                 t_total = time.time() - t_start
                 print(f"✅ Resposta enviada com sucesso no Discord via Embed! [Inferência: {inference_time:.2f}s | Total: {t_total:.2f}s]")
+
+            except AgentTimeoutError:
+                metrics_collector.record_message(
+                    latency_ms=(time.time() - t_start) * 1000,
+                    provider=settings.llm_provider,
+                    success=False
+                )
+                print(f"⏱️ Timeout do agente (> {settings.agent_timeout_s:.0f}s) na sessão {session_id}")
+                # A execução cancelada pode ter deixado uma tool call sem resposta no estado:
+                # descarta a memória desta thread para a próxima mensagem não quebrar no provedor.
+                self.thread_expiry.forget(session_id)
+                embed_timeout = create_acme_embed(
+                    title="Demorei demais",
+                    description="Não consegui responder a tempo. Tente novamente em instantes; "
+                                "se o problema persistir, reformule a pergunta.",
+                    color=0xDC2626
+                )
+                await target_channel.send(embed=embed_timeout)
 
             except Exception as e:
                 metrics_collector.record_message(
