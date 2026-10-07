@@ -26,3 +26,6 @@ logs/
 # IDE
 .vscode/
 .idea/
+
+# Relatorios de avaliacao gerados (eval/reports/.gitkeep continua versionado)
+eval/reports/*.md
