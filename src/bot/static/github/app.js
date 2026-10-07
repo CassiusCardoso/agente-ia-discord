@@ -59,10 +59,12 @@ function timeAgo(date) {
 // ---------- eventos: etiqueta, texto e filtros ----------
 function tagOf(e) {
   switch (e.type) {
-    case 'push': case 'create': case 'delete': return ['PUSH', 'push'];
+    case 'push': return ['PUSH', 'push'];
+    case 'create': case 'delete': return [e.meta?.ref_type === 'tag' ? 'TAG' : 'BRANCH', 'branch'];
     case 'pull_request': return e.action === 'merged' ? ['MERGE', 'merge'] : ['PR', 'pr'];
     case 'pull_request_review': return ['REVIEW', 'review'];
-    case 'issues': case 'issue_comment': return ['ISSUE', 'issue'];
+    case 'issues': return ['ISSUE', 'issue'];
+    case 'issue_comment': return ['COMENTÁRIO', 'comment'];
     case 'workflow_run': return e.meta?.conclusion === 'failure' ? ['CI', 'fail'] : ['CI', 'ok'];
     case 'release': return ['RELEASE', 'release'];
     default: return [e.type.toUpperCase(), 'other'];
@@ -114,7 +116,11 @@ const COUNTERS = [
   { key: 'ci', label: 'CI ok / falhas', match: (e) => e.type === 'workflow_run' },
 ];
 
+// comentários automáticos (ex.: SonarCloud em todo PR) só poluem a linha do tempo
+const isBotComment = (e) => e.type === 'issue_comment' && (e.actor || '').endsWith('[bot]');
+
 function matchesFilters(e) {
+  if (isBotComment(e)) return false;
   if (personFilter && e.actor !== personFilter) return false;
   return !typeFilter || COUNTERS.find((c) => c.key === typeFilter).match(e);
 }
@@ -233,7 +239,7 @@ function renderTimeline(freshId = null) {
   $('timeline').replaceChildren(...visible.map((e) => timelineRow(e, e.id === freshId)));
   const empty = $('tl-empty');
   empty.hidden = visible.length > 0;
-  empty.textContent = events.length ? 'Nenhum evento para esse filtro.' : 'Nenhum evento neste dia.';
+  empty.textContent = events.some((e) => !isBotComment(e)) ? 'Nenhum evento para esse filtro.' : 'Nenhum evento neste dia.';
 }
 
 function renderAll() {
