@@ -144,6 +144,27 @@ def mask_pii(text: str) -> str:
     return text
 
 
+def filter_output(text: str) -> Tuple[str, List[str]]:
+    """Camada 4 da defesa em profundidade: filtro de SAÍDA sobre a resposta do agente.
+
+    Reaproveita mask_cpf/mask_secrets (sem regex duplicada) e devolve (texto, flags).
+    As flags dizem o que foi mascarado, sem conter o conteúdo sensível:
+    CPF_MASKED e/ou SECRET_MASKED. O CPF desformatado só é mascarado com dígito
+    verificador válido, então datas, prazos e horas passam intactos.
+    """
+    if not text:
+        return text or "", []
+
+    flags: List[str] = []
+    after_cpf = mask_cpf(text)
+    if after_cpf != text:
+        flags.append("CPF_MASKED")
+    after_secrets = mask_secrets(after_cpf)
+    if after_secrets != after_cpf:
+        flags.append("SECRET_MASKED")
+    return after_secrets, flags
+
+
 def sanitize_input(text: str, max_length: int = 4000) -> str:
     """
     Higieniza o texto de entrada:

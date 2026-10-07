@@ -48,6 +48,11 @@ class Settings(BaseSettings):
     agent_timeout_s: float = Field(default=60.0, gt=0, alias="AGENT_TIMEOUT_S")
     agent_thread_ttl_h: float = Field(default=12.0, gt=0, alias="AGENT_THREAD_TTL_H")
 
+    # Guardrails (Fase 4): limite de uso por usuário (custo) e filtro de saída
+    rate_limit_messages: int = Field(default=10, ge=1, alias="RATE_LIMIT_MESSAGES")
+    rate_limit_window_s: float = Field(default=60.0, gt=0, alias="RATE_LIMIT_WINDOW_S")
+    output_filter_enabled: bool = Field(default=True, alias="OUTPUT_FILTER_ENABLED")
+
     # Discord
     discord_bot_token: Optional[str] = Field(default=None, alias="DISCORD_BOT_TOKEN")
     

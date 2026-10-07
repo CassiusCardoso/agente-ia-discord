@@ -55,6 +55,14 @@ class MetricsCollector:
             self.failed_tool_calls: int = 0
             self.tools_breakdown: Dict[str, Dict[str, Any]] = {}
 
+            # Eventos de guardrail (Fase 4): ex. output_masked, rate_limited
+            self.guardrail_events: Dict[str, int] = {}
+
+    def record_guardrail_event(self, name: str, count: int = 1) -> None:
+        """Conta um evento de guardrail (resposta mascarada, usuário limitado...)."""
+        with self._lock:
+            self.guardrail_events[name] = self.guardrail_events.get(name, 0) + count
+
     def _normalize_provider(self, provider: Optional[str]) -> str:
         """Normaliza o nome do provedor LLM."""
         if not provider:
@@ -250,6 +258,7 @@ class MetricsCollector:
                 "latency": latency_stats,
                 "tools": tools_stats,
                 "providers": providers_stats,
+                "guardrails": dict(self.guardrail_events),
                 "provider_distribution": {
                     "groq_requests": groq_reqs,
                     "gemini_requests": gemini_reqs,
