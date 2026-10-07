@@ -73,6 +73,14 @@ class Settings(BaseSettings):
     github_dashboard_ttl_min: int = Field(default=60, ge=1, alias="GITHUB_DASHBOARD_TTL_MIN")
     github_retention_days: int = Field(default=30, ge=1, alias="GITHUB_RETENTION_DAYS")
 
+    # --- RAG (Fase 3) ---
+    # Top-K: quantos trechos a ferramenta busca no banco vetorial.
+    rag_top_k: int = Field(default=3, ge=1, le=10, alias="RAG_TOP_K")
+    # Nota mínima de relevância (similaridade de cosseno, 0-1). Abaixo dela o trecho é
+    # descartado e a ferramenta responde "nenhum documento relevante". Calibrada com
+    # scripts/calibrar_rag.py (ver docs/arquitetura_llm/fase3_rag.md).
+    rag_min_relevance: float = Field(default=0.50, ge=0.0, le=1.0, alias="RAG_MIN_RELEVANCE")
+
     @staticmethod
     def _has_key(value: Optional[str]) -> bool:
         """True se a chave existe e não é o placeholder do .env.example."""
