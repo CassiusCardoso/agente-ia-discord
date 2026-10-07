@@ -9,8 +9,8 @@ def tracker():
 
 
 def test_cost_calculation(tracker):
-    # 1.000.000 tokens de entrada no gemini-3.1-flash-lite = $0.075
-    # 1.000.000 tokens de saída no gemini-3.1-flash-lite = $0.30
+    # 1.000.000 tokens de entrada no gemini-3.1-flash-lite = $0.25
+    # 1.000.000 tokens de saída no gemini-3.1-flash-lite = $1.50
     res = tracker.track_usage(
         prompt_tokens=1_000_000,
         candidates_tokens=1_000_000,
@@ -19,8 +19,22 @@ def test_cost_calculation(tracker):
     assert res["prompt_tokens"] == 1_000_000
     assert res["candidates_tokens"] == 1_000_000
     assert res["total_tokens"] == 2_000_000
-    assert round(res["request_cost_usd"], 4) == 0.3750
+    assert round(res["request_cost_usd"], 4) == 1.7500
     assert res["request_cost_brl"] > 0
+
+
+def test_cost_per_real_model(tracker):
+    """Cada modelo usa o seu preço: o mesmo gpt-oss-120b custa diferente na Groq e na Cerebras."""
+    groq = tracker.track_usage(1_000_000, 1_000_000, model_name="openai/gpt-oss-120b")
+    cerebras = tracker.track_usage(1_000_000, 1_000_000, model_name="gpt-oss-120b")
+    haiku = tracker.track_usage(1_000_000, 1_000_000, model_name="claude-haiku-4-5")
+    assert round(groq["request_cost_usd"], 4) == 0.75
+    assert round(cerebras["request_cost_usd"], 4) == 1.10
+    assert round(haiku["request_cost_usd"], 4) == 6.00
+    # nenhum dos modelos da cadeia cai no preço "default"
+    for m in ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash",
+              "openai/gpt-oss-120b", "gpt-oss-120b", "claude-haiku-4-5"):
+        assert m in MODEL_PRICING
 
 
 def test_cost_accumulation(tracker):

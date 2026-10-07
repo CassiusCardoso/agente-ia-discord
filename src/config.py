@@ -1,7 +1,10 @@
 import os
-from typing import Optional
+from typing import List, Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Provedores elegíveis à derivação automática da cadeia (anthropic fica de fora de propósito)
+AUTO_PROVIDERS = ("gemini", "groq", "cerebras")
 
 
 class Settings(BaseSettings):
@@ -12,17 +15,26 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
-    # Provedor do LLM (groq, gemini, claude)
-    llm_provider: str = Field(default="groq", alias="LLM_PROVIDER", description="Provedor: groq, gemini, claude")
+    # Provedor do LLM (groq, gemini, cerebras, claude). Usado para derivar a cadeia quando LLM_CHAIN está vazio.
+    llm_provider: str = Field(default="groq", alias="LLM_PROVIDER", description="Provedor: groq, gemini, cerebras, claude")
+
+    # Cadeia ordenada de provedores (1º = primário, demais = fallbacks). Ex.: "gemini,groq,cerebras".
+    # Vazio -> derivada do LLM_PROVIDER. "anthropic" só entra se estiver listado AQUI (nunca por derivação).
+    llm_chain: str = Field(default="", alias="LLM_CHAIN")
+    # Tempo máximo (segundos) de cada chamada ao LLM antes de acionar o fallback
+    llm_timeout_s: float = Field(default=30.0, gt=0, alias="LLM_TIMEOUT_S")
     
     # Chaves de API
     groq_api_key: Optional[str] = Field(default=None, alias="GROQ_API_KEY")
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
     anthropic_api_key: Optional[str] = Field(default=None, alias="ANTHROPIC_API_KEY")
+    cerebras_api_key: Optional[str] = Field(default=None, alias="CEREBRAS_API_KEY")
     
     # Parâmetros de Inferência e Modelos
     groq_model: str = Field(default="openai/gpt-oss-120b", alias="GROQ_MODEL")
-    default_model: str = Field(default="gemini-3.5-flash", alias="DEFAULT_MODEL")
+    cerebras_model: str = Field(default="gpt-oss-120b", alias="CEREBRAS_MODEL")
+    anthropic_model: str = Field(default="claude-haiku-4-5", alias="ANTHROPIC_MODEL")
+    default_model: str = Field(default="gemini-3.1-flash-lite", alias="DEFAULT_MODEL")
     default_temperature: float = Field(default=0.2, ge=0.0, le=2.0, alias="DEFAULT_TEMPERATURE")
     max_output_tokens: int = Field(default=2048, ge=1, alias="MAX_OUTPUT_TOKENS")
     
@@ -48,6 +60,51 @@ class Settings(BaseSettings):
     github_db_path: str = Field(default="/data/github.db", alias="GITHUB_DB_PATH")
     github_dashboard_ttl_min: int = Field(default=60, ge=1, alias="GITHUB_DASHBOARD_TTL_MIN")
     github_retention_days: int = Field(default=30, ge=1, alias="GITHUB_RETENTION_DAYS")
+
+    @staticmethod
+    def _has_key(value: Optional[str]) -> bool:
+        """True se a chave existe e não é o placeholder do .env.example."""
+        v = (value or "").strip()
+        return bool(v) and not (v.startswith("sua_chave") or v.startswith("seu_"))
+
+    def has_provider_key(self, provider: str) -> bool:
+        """Informa se há chave utilizável para o provedor (gemini, groq, cerebras, anthropic)."""
+        key = {
+            "gemini": self.gemini_api_key,
+            "groq": self.groq_api_key,
+            "cerebras": self.cerebras_api_key,
+            "anthropic": self.anthropic_api_key,
+        }.get(provider)
+        return self._has_key(key)
+
+    def resolved_llm_chain(self) -> List[str]:
+        """Nomes dos provedores da cadeia, em ordem de prioridade.
+
+        - LLM_CHAIN preenchido: respeita a ordem (aceita "claude" como apelido de "anthropic").
+          Não checa chaves aqui; quem pula provedor sem chave é a fábrica.
+        - Vazio: provedor configurado primeiro; depois gemini/groq/cerebras que tiverem chave.
+          O anthropic NUNCA entra por derivação (decisão: evitar gasto inesperado).
+        """
+        def canon(name: str) -> str:
+            n = name.strip().lower()
+            return "anthropic" if n == "claude" else n
+
+        explicit = [canon(p) for p in (self.llm_chain or "").split(",") if p.strip()]
+        if explicit:
+            ordered: List[str] = []
+            for p in explicit:
+                if p not in ordered:
+                    ordered.append(p)
+            return ordered
+
+        derived: List[str] = []
+        first = canon(self.llm_provider or "")
+        if first in AUTO_PROVIDERS:
+            derived.append(first)
+        for p in AUTO_PROVIDERS:
+            if p not in derived and self.has_provider_key(p):
+                derived.append(p)
+        return derived
 
     def resolved_public_base_url(self) -> Optional[str]:
         """PUBLIC_BASE_URL ou, na falta, `https://` + RAILWAY_PUBLIC_DOMAIN (sem barra final)."""

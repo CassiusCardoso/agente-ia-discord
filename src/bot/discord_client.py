@@ -20,7 +20,8 @@ import discord
 from discord import app_commands
 from src.config import settings
 from src.agent.graph import create_agent
-from src.core.llm_factory import format_message_content
+from src.core.llm_factory import format_message_content, describe_chain
+from src.core.llm_telemetry import summarize_turn_usage
 from src.core.security import security_guardrails
 from src.core.metrics import metrics_collector
 from src.core.cost_tracker import cost_tracker
@@ -93,9 +94,7 @@ class EnterpriseAIBot(discord.Client):
         print("=" * 60)
         print(f"🤖 Bot conectado ao Discord com sucesso!")
         print(f"Nome do Bot: {self.user.name} (ID: {self.user.id})")
-        groq_status = f"Ativo ({settings.groq_model})" if settings.groq_api_key else "Inativo"
-        gemini_status = f"Ativo ({settings.default_model})" if settings.gemini_api_key else "Inativo"
-        print(f"🧠 Provedores: Groq={groq_status} | Gemini={gemini_status} | Fallback={settings.enable_llm_fallbacks}")
+        print(f"🧠 Cadeia de LLM: {describe_chain()} | Fallback={settings.enable_llm_fallbacks}")
         print("Aguardando mensagens e menções nos servidores...")
         print("=" * 60)
 
@@ -247,17 +246,24 @@ class EnterpriseAIBot(discord.Client):
                 
                 # Rastreamento de tokens, custos e métricas
                 last_msg = response["messages"][-1]
-                usage = getattr(last_msg, "usage_metadata", None) or {}
-                prompt_tokens = usage.get("input_tokens", 0) or usage.get("prompt_token_count", 0)
-                out_tokens = usage.get("output_tokens", 0) or usage.get("candidates_token_count", 0)
-                
+                # Soma TODAS as chamadas ao LLM do turno (ReAct pode chamar o modelo mais de uma vez)
+                turn = summarize_turn_usage(response["messages"])
+                prompt_tokens = turn["input_tokens"]
+                out_tokens = turn["output_tokens"]
+
                 if prompt_tokens or out_tokens:
-                    cost_info = cost_tracker.track_usage(prompt_tokens, out_tokens, model_name=settings.default_model)
-                    print(f"📊 [FinOps: {cost_info['total_tokens']} tokens ({prompt_tokens} in / {out_tokens} out) | Custo req: ${cost_info['request_cost_usd']:.5f} (~R$ {cost_info['request_cost_brl']:.4f})]")
+                    # Custo por modelo que realmente respondeu (cada um com o seu preço)
+                    cost_usd = cost_brl = 0.0
+                    for model_used, u in turn["by_model"].items():
+                        info = cost_tracker.track_usage(u["input_tokens"], u["output_tokens"], model_name=model_used)
+                        cost_usd += info["request_cost_usd"]
+                        cost_brl += info["request_cost_brl"]
+                    modelos = ", ".join(turn["models"]) or "desconhecido"
+                    print(f"📊 [FinOps: {prompt_tokens + out_tokens} tokens ({prompt_tokens} in / {out_tokens} out) em {turn['llm_calls']} chamada(s) | Modelo: {modelos} | Custo req: ${cost_usd:.5f} (~R$ {cost_brl:.4f})]")
 
                 metrics_collector.record_message(
                     latency_ms=latency_ms,
-                    provider=settings.llm_provider,
+                    provider=turn["provider"] or settings.llm_provider,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=out_tokens,
                     success=True
