@@ -624,7 +624,7 @@ class JiraClient:
                 "inwardIssue": {"key": origem},
                 "outwardIssue": {"key": chamado},
             },
-            ok=(201,),
+            ok=(200, 201),  # o Jira Cloud costuma responder 200
         )
 
     def transicionar(self, key: str, categoria: StatusCategory) -> None:

@@ -88,6 +88,12 @@ def test_vincular_issues_ok_e_origem_inexistente():
     s.post.assert_not_called()
 
 
+def test_vincular_issues_aceita_200():
+    c, s = _client(get=[_resp(200, {})], post=[_resp(200)])
+    c.vincular_issues("LOR-123", "CH-1")
+    assert s.post.call_count == 1
+
+
 def test_vincular_issues_chave_invalida():
     c, _ = _client()
     with pytest.raises(JiraError) as e:
