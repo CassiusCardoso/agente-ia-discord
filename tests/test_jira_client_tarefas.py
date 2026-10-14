@@ -1,30 +1,13 @@
 """Testes offline: tarefas (autocomplete), prioridade, retry de campos e anexos."""
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from src.config import settings
-from src.integrations.jira_client import JiraClient, JiraError, TarefaResumo
+from src.integrations.jira_client import JiraError, TarefaResumo
+from tests.jira_fakes import BASE, fake_client as _client, fake_resp as _resp
 
-BASE = "https://sua-empresa.atlassian.net"
 
 TIPOS = {"issueTypes": [{"id": "2", "name": "Tarefa", "subtask": False}]}
-
-
-def _resp(status=200, payload=None):
-    r = MagicMock()
-    r.status_code = status
-    r.json.return_value = payload if payload is not None else {}
-    return r
-
-
-def _client(get=(), post=()):
-    session = MagicMock()
-    session.headers = {}
-    session.get.side_effect = list(get)
-    session.post.side_effect = list(post)
-    return JiraClient(BASE, "a@b.com", "tok", session=session), session
 
 
 @pytest.fixture(autouse=True)

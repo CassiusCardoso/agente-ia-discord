@@ -1,30 +1,14 @@
 """Testes offline da camada de escrita do cliente Jira (chamados)."""
 
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
 
 import pytest
 
 from src.config import settings
-from src.integrations.jira_client import ChamadoIssue, JiraClient, JiraError
+from src.integrations.jira_client import ChamadoIssue, JiraError
+from tests.jira_fakes import BASE, fake_client as _client, fake_resp as _resp
 
-BASE = "https://sua-empresa.atlassian.net"
 BRT = timezone(timedelta(hours=-3))
-
-
-def _resp(status=200, payload=None):
-    r = MagicMock()
-    r.status_code = status
-    r.json.return_value = payload if payload is not None else {}
-    return r
-
-
-def _client(get=(), post=()):
-    session = MagicMock()
-    session.headers = {}
-    session.get.side_effect = list(get)
-    session.post.side_effect = list(post)
-    return JiraClient(BASE, "a@b.com", "tok", session=session), session
 
 
 TIPOS = {"issueTypes": [
