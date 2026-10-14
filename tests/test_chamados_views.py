@@ -26,6 +26,7 @@ class FakeJira:
         self.calls = []
         self.fail_worklog = False
         self.fail_transition = False
+        self.fail_update = False
 
     def transicionar(self, key, cat):
         self.calls.append(("transicionar", key, cat))
@@ -38,6 +39,13 @@ class FakeJira:
             raise JiraError("Jira fora do ar.")
         return "w1"
 
+    def atualizar_worklog(self, key, worklog_id, seg):
+        self.calls.append(("atualizar", key, worklog_id, seg))
+        if self.fail_update:
+            raise JiraError("Jira fora do ar.")
+
+    def n(self, nome):
+        return [c for c in self.calls if c[0] == nome]
 
 class FakeChamadosJira:
     base_url = "http://j"
@@ -88,9 +96,19 @@ def env():
 
 # ---- custom_id ----------------------------------------------------------------
 def test_custom_ids_roundtrip():
-    assert cv.parse_custom_id(cv.build_chamado_id("pausar", 12)) == ("chamado", "pausar", 12)
+    assert cv.parse_custom_id(cv.build_chamado_id("alternar", 12)) == ("chamado", "alternar", 12)
+    assert cv.parse_custom_id(cv.build_chamado_id("resolver", 1)) == ("chamado", "resolver", 1)
     assert cv.parse_custom_id(cv.build_sessao_id("ajustar", 3)) == ("sessao", "ajustar", 3)
     assert cv.parse_custom_id(cv.build_aviso_id("continuar", 7)) == ("aviso", "continuar", 7)
+
+
+@pytest.mark.parametrize("antigo", ["iniciar", "pausar", "retomar"])
+def test_custom_ids_antigos_do_card_viram_alternar(antigo):
+    assert cv.parse_custom_id(f"chamado:{antigo}:9") == ("chamado", "alternar", 9)
+    item = run(cv.ChamadoButton.from_custom_id(
+        None, None, cv.ChamadoButton.__discord_ui_compiled_template__.fullmatch(f"chamado:{antigo}:9")))
+    assert (item.acao, item.chamado_id) == ("alternar", 9)
+    assert item.item.custom_id == "chamado:alternar:9"
 
 
 @pytest.mark.parametrize("bad", ["", "chamado:x:1", "chamado:pausar:", "chamado:pausar:1:2",
@@ -102,57 +120,105 @@ def test_custom_id_invalido(bad):
 def test_build_id_invalido():
     with pytest.raises(ValueError):
         cv.build_chamado_id("apagar", 1)
+    with pytest.raises(ValueError):
+        cv.build_chamado_id("pausar", 1)  # só o legado casa; novos ids são 'alternar'
 
 
 def test_dynamic_items_casam_com_templates():
-    for item, cid in ((cv.ChamadoButton, "chamado:retomar:5"), (cv.SessaoButton, "sessao:descartar:5"),
+    for item, cid in ((cv.ChamadoButton, "chamado:alternar:5"), (cv.ChamadoButton, "chamado:retomar:5"),
+                      (cv.ChamadoButton, "chamado:resolver:5"), (cv.SessaoButton, "sessao:descartar:5"),
                       (cv.AvisoButton, "aviso:pausar:5")):
         assert item.__discord_ui_compiled_template__.fullmatch(cid)
 
 
-# ---- formatação ---------------------------------------------------------------
+# ---- formatação do card ---------------------------------------------------------
 def test_estado_botoes():
-    assert cv.estado_botoes("aberto") == {"iniciar": True, "pausar": False, "retomar": False, "resolver": True}
-    assert cv.estado_botoes("em_andamento")["pausar"] and not cv.estado_botoes("em_andamento")["iniciar"]
-    assert cv.estado_botoes("pausado")["retomar"]
+    assert cv.estado_botoes("aberto") == {"alternar": True, "resolver": True}
     assert not any(cv.estado_botoes("resolvido").values())
 
 
-def test_panel_view_desabilita_o_que_nao_se_aplica(env):
+def test_card_view_rotulos_e_resolvido_sem_botoes(env):
     store, _, c = env
-    view = cv.build_panel_view(c)
-    by_id = {i.item.custom_id: i.item.disabled for i in view.children}
-    assert by_id[f"chamado:iniciar:{c.id}"] is False
-    assert by_id[f"chamado:pausar:{c.id}"] is True
+    def rotulos(ch):
+        v = cv.build_card_view(ch)
+        return {i.item.custom_id: i.item.label for i in v.children}
+    assert rotulos(c) == {f"chamado:alternar:{c.id}": "▶ Iniciar", f"chamado:resolver:{c.id}": "✅ Resolver"}
+    sessao = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    assert rotulos(store.get_chamado(c.id))[f"chamado:alternar:{c.id}"] == "⏸ Pausar"
+    store.pausar_sessao(sessao.id, sp(13, 15))
+    assert cv.build_card_view(store.get_chamado(c.id)).children[0].item.label == "▶ Iniciar"
+    r = store.atualizar_status(c.id, "resolvido", sp(13, 18))
+    assert cv.build_card_view(r) is None
 
 
-def test_status_mostra_sessao_aberta_e_total(env):
+def test_format_estado_em_cada_estado(env):
+    store, _, c = env
+    assert cv.format_estado(c, None, 0) == "🆕 Aguardando início"
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    txt = cv.format_estado(store.get_chamado(c.id), s, 0)
+    assert txt == (f"⏱ Em andamento desde <t:{int(s.inicio.timestamp())}:t> "
+                   f"(<t:{int(s.inicio.timestamp())}:R>) · Registrado: 0min")
+    p = store.pausar_sessao(s.id, sp(13, 14, 3))
+    pausado = store.get_chamado(c.id)
+    assert cv.format_estado(pausado, None, 180) == "⏸ Pausado · Registrado: 3min"
+    assert cv.format_estado(pausado, None, 180, pendentes=1).endswith(" · ⚠️ registro pendente no Jira")
+    auto = cv.format_estado(pausado, None, 7500, pausa_auto_fim=sp(13, 17))
+    assert auto == "⏸ Pausado automaticamente às 17:00 · Registrado: 2h05"
+    store.atualizar_status(c.id, "resolvido", sp(13, 18))
+    assert cv.format_estado(store.get_chamado(c.id), None, 3600) == "✅ Resolvido por <@2> · Total: 1h00"
+
+
+def test_status_text_for_usa_pausa_automatica_e_pendentes(env):
     store, _, c = env
     s = store.iniciar_sessao(c.id, 2, sp(13, 14))
-    txt = cv.format_status(store.get_chamado(c.id), s, 0)
-    assert "Em andamento desde" in txt and f"<t:{int(s.inicio.timestamp())}:R>" in txt
-    assert "0min" in txt
-    assert "2h05" in cv.format_status(c, None, 7500)
+    store.pausar_sessao(s.id, sp(13, 17), auto=True)
+    txt = cv.status_text_for(store, store.get_chamado(c.id))
+    assert "Pausado automaticamente às 17:00" in txt and "registro pendente" in txt
 
 
-def test_format_pausa_e_enviada(env):
-    store, _, c = env
-    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
-    p = store.pausar_sessao(s.id, sp(13, 16, 5))
-    assert cv.format_pausa(p) == "<@2> pausou — **2h05** serão registradas"
-    a = store.pausar_sessao(store.iniciar_sessao(c.id, 2, sp(14, 9)).id, sp(14, 10), auto=True)
-    assert "automaticamente" in cv.format_pausa(a)
+def test_card_embed_compacto_e_cores():
+    e = cv.build_card_embed(key="CH-7", url="http://j/CH-7", solicitante_id=1, responsavel_id=2,
+                            descricao="x " * 400, tarefa="LOR-2", tarefa_url="http://j/browse/LOR-2",
+                            status_text="🆕 Aguardando início", tipo="Ambiente/acesso",
+                            urgencia="Normal")
+    assert e.title == "CH-7 · Ambiente/acesso" and e.url == "http://j/CH-7"
+    l1, quote, vazio, estado = e.description.split("\n")
+    assert l1 == "<@1> → <@2> · Urgência Normal · Tarefa: [LOR-2](http://j/browse/LOR-2)"
+    assert quote.startswith("> x x") and quote.endswith("…") and len(quote) <= 305
+    assert vazio == "" and estado == "🆕 Aguardando início" and not e.fields
+    assert e.colour.value == 0x2563EB
+    cv.atualizar_embed_card(e, "⏸ Pausado · Registrado: 3min", "pausado")
+    assert e.description.endswith("\n\n⏸ Pausado · Registrado: 3min") and e.colour.value == 0x6B7280
+    assert e.description.count("Urgência") == 1
+    sem = cv.build_card_embed(key="CH-7", url=None, solicitante_id=1, responsavel_id=2,
+                              descricao="d", tarefa=None, tarefa_url=None, status_text="s")
+    assert sem.title == "CH-7" and "Tarefa" not in sem.description
+
+
+def test_atualizar_embed_card_antigo_usa_campo_status():
+    e = discord.Embed(description="desc")
+    e.add_field(name="Status", value="velho")
+    cv.atualizar_embed_card(e, "novo", "em_andamento")
+    assert [f.value for f in e.fields] == ["novo"] and e.description == "desc"
+    assert e.colour.value == 0xEAB308
 
 
 def test_set_status_field_substitui_e_cria():
-    e = cv.build_panel_embed(key="CH-1", titulo="t", url=None, solicitante_id=1, responsavel_id=2,
-                             descricao="d", tarefa="LOR-1", tarefa_url="http://x", status_text="a")
+    e = discord.Embed()
+    e.add_field(name="Status", value="a")
     cv.set_status_field(e, "novo")
     assert [f.value for f in e.fields if f.name == "Status"] == ["novo"]
     e2 = discord.Embed()
     cv.set_status_field(e2, "x")
     assert e2.fields[0].name == "Status"
 
+
+def test_format_resolvido_so_menciona_o_solicitante(env):
+    _, _, c = env
+    txt = cv.format_resolvido(c, 3600, 0, "Joyce <@&123456789012345678> @everyone")
+    assert txt.startswith("<@1> ✅ Resolvido por Joyce") and "Total: 1h00" in txt
+    assert "<@&123456789012345678>" not in txt and "@everyone" not in txt
+    assert "pendente" in cv.format_resolvido(c, 0, 1, "J")
 
 def test_thread_name_limita_100():
     assert len(cv.thread_name("CH-1", "x" * 300)) == 100
@@ -209,27 +275,100 @@ def test_iniciar_em_outro_chamado_aponta_o_topico(env):
     assert "<#500>" in e.value.msg and "CH-1" in e.value.msg
 
 
-def test_confirmar_envia_worklog_e_falha_mantem_pendente(env):
+# ---- alternar: iniciar / pausar registra direto ------------------------------------
+def alternar(store, jira, c, user, now):
+    return run(cv.acao_alternar(store, lambda: jira, c.id, user, now))
+
+
+def test_alternar_so_responsavel(env):
     store, jira, c = env
-    run(cv.acao_iniciar(store, lambda: jira, c.id, 2, sp(13, 14)))
-    p = cv.acao_pausar(store, c.id, 2, sp(13, 16, 5))
-    jira.fail_worklog = True
-    with pytest.raises(cv.ChamadoErro) as e:
-        run(cv.acao_confirmar(store, lambda: jira, p.id, 2, 3600))
-    assert "Jira fora do ar" in e.value.msg
-    assert store.get_sessao(p.id).status == "pendente"
-    jira.fail_worklog = False
-    with pytest.raises(cv.ChamadoErro):  # outra pessoa não confirma
-        run(cv.acao_confirmar(store, lambda: jira, p.id, 1))
-    s = run(cv.acao_confirmar(store, lambda: jira, p.id, 2))  # reusa a duração ajustada (1h)
-    assert s.status == "enviada" and s.duracao_confirmada_seg == 3600
-    assert jira.calls[-1][:2] == ("worklog", "CH-1") and jira.calls[-1][3] == 3600
-    assert store.total_segundos_enviados(c.id) == 3600
     with pytest.raises(cv.ChamadoErro):
-        run(cv.acao_confirmar(store, lambda: jira, p.id, 2))
+        alternar(store, jira, c, 1, sp(13, 10))
+    assert store.sessao_aberta_do_chamado(c.id) is None
 
 
-def test_clique_duplo_em_confirmar_gera_um_so_worklog(env):
+def test_alternar_inicia_e_depois_pausa_registrando_no_jira(env):
+    store, jira, c = env
+    r = alternar(store, jira, c, 2, sp(13, 14))
+    assert r.acao == "iniciou" and r.sessao.status == "aberta" and not r.registrada
+    assert jira.n("transicionar") == [("transicionar", "CH-1", "indeterminate")]
+    r = alternar(store, jira, c, 2, sp(13, 14, 3))
+    assert r.acao == "pausou" and r.registrada
+    assert r.sessao.status == "enviada" and r.sessao.duracao_confirmada_seg == 180
+    assert jira.n("worklog")[0][1:] == ("CH-1", sp(13, 14).astimezone(UTC), 180) or \
+        jira.n("worklog")[0][3] == 180
+    assert store.total_segundos_enviados(c.id) == 180
+    assert r.chamado.status == "pausado"
+    assert store.sessoes_pendentes() == []
+    # retomar não transiciona de novo
+    alternar(store, jira, c, 2, sp(13, 15))
+    assert len(jira.n("transicionar")) == 1
+
+
+def test_pausa_curta_registra_no_minimo_1_minuto(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
+    r = alternar(store, jira, c, 2, sp(13, 14) + timedelta(seconds=5))
+    assert r.sessao.duracao_confirmada_seg == 60
+
+
+def test_falha_do_jira_ao_pausar_deixa_pendente(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
+    jira.fail_worklog = True
+    r = alternar(store, jira, c, 2, sp(13, 15))
+    assert r.acao == "pausou" and not r.registrada and r.sessao.status == "pendente"
+    assert len(store.sessoes_pendentes()) == 1 and store.total_segundos_enviados(c.id) == 0
+    assert "registro pendente" in cv.status_text_for(store, store.get_chamado(c.id))
+
+
+def test_falha_na_transicao_nao_bloqueia_cronometro(env):
+    store, jira, c = env
+    jira.fail_transition = True
+    r = alternar(store, jira, c, 2, sp(13, 10))
+    assert r.sessao is not None and "Jira fora do ar" in r.aviso
+    assert store.sessao_aberta_do_chamado(c.id) is not None
+
+
+def test_alternar_chamado_resolvido_e_outro_chamado(env):
+    store, jira, c = env
+    c2 = store.criar_chamado("CH-2", 1, "Outro", responsavel_id=2, thread_id=777)
+    alternar(store, jira, c, 2, sp(13, 10))
+    with pytest.raises(cv.ChamadoErro) as e:
+        alternar(store, jira, c2, 2, sp(13, 11))
+    assert "<#500>" in e.value.msg and "CH-1" in e.value.msg
+    alternar(store, jira, c, 2, sp(13, 12))
+    run(cv.acao_resolver(store, lambda: jira, c.id, 2, sp(13, 13)))
+    with pytest.raises(cv.ChamadoErro):
+        alternar(store, jira, c, 2, sp(13, 14))
+
+
+def test_clique_duplo_em_alternar_nao_duplica_worklog(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
+    original = jira.registrar_worklog
+
+    def lento(*args):
+        import time
+        time.sleep(0.2)
+        return original(*args)
+
+    jira.registrar_worklog = lento
+
+    async def dois_cliques():
+        return await asyncio.gather(
+            cv.acao_alternar(store, lambda: jira, c.id, 2, sp(13, 15)),
+            cv.acao_alternar(store, lambda: jira, c.id, 2, sp(13, 15)),
+            return_exceptions=True)
+
+    r = run(dois_cliques())
+    assert sum(isinstance(x, cv.ChamadoErro) for x in r) == 1
+    assert len(jira.n("worklog")) == 1
+    assert store.get_chamado(c.id).status == "pausado"
+    assert not cv._ENVIANDO and not cv._ALTERNANDO
+
+
+def test_clique_duplo_em_registrar_gera_um_so_worklog(env):
     store, jira, c = env
     run(cv.acao_iniciar(store, lambda: jira, c.id, 2, sp(13, 14)))
     p = cv.acao_pausar(store, c.id, 2, sp(13, 15))
@@ -242,40 +381,80 @@ def test_clique_duplo_em_confirmar_gera_um_so_worklog(env):
 
     jira.registrar_worklog = lento
 
-    async def dois_cliques():
-        return await asyncio.gather(
-            cv.acao_confirmar(store, lambda: jira, p.id, 2),
-            cv.acao_confirmar(store, lambda: jira, p.id, 2),
-            return_exceptions=True,
-        )
+    async def dois():
+        return await asyncio.gather(cv.acao_registrar(store, lambda: jira, p.id),
+                                    cv.acao_registrar(store, lambda: jira, p.id),
+                                    return_exceptions=True)
 
-    r = run(dois_cliques())
+    r = run(dois())
     assert sum(isinstance(x, cv.ChamadoErro) for x in r) == 1
-    assert [call[0] for call in jira.calls].count("worklog") == 1
-    assert store.get_sessao(p.id).status == "enviada"
+    assert len(jira.n("worklog")) == 1 and store.get_sessao(p.id).status == "enviada"
     assert p.id not in cv._ENVIANDO
+    with pytest.raises(cv.ChamadoErro):  # já processada
+        run(cv.acao_registrar(store, lambda: jira, p.id))
 
 
-def test_descartar_so_dono(env):
+# ---- ajustar após o envio ---------------------------------------------------------
+def test_ajustar_atualiza_jira_e_store(env):
     store, jira, c = env
-    run(cv.acao_iniciar(store, lambda: jira, c.id, 2, sp(13, 14)))
-    p = cv.acao_pausar(store, c.id, 2, sp(13, 15))
+    alternar(store, jira, c, 2, sp(13, 14))
+    s = alternar(store, jira, c, 2, sp(13, 14, 3)).sessao
+    with pytest.raises(cv.ChamadoErro):  # só o dono
+        run(cv.acao_ajustar(store, lambda: jira, s.id, 1, 5400))
+    novo = run(cv.acao_ajustar(store, lambda: jira, s.id, 2, 5400))
+    assert novo.duracao_confirmada_seg == 5400 and novo.status == "enviada"
+    assert jira.n("atualizar") == [("atualizar", "CH-1", "w1", 5400)]
+    assert store.total_segundos_enviados(c.id) == 5400
     with pytest.raises(cv.ChamadoErro):
-        cv.acao_descartar(store, p.id, 1)
-    assert cv.acao_descartar(store, p.id, 2).status == "descartada"
+        run(cv.acao_ajustar(store, lambda: jira, s.id, 2, 0))
 
 
-def test_resolver_pausa_sessao_aberta_e_avisa_pendentes(env):
+def test_ajustar_com_jira_fora_nao_altera_o_store(env):
     store, jira, c = env
-    run(cv.acao_iniciar(store, lambda: jira, c.id, 2, sp(13, 14)))
+    alternar(store, jira, c, 2, sp(13, 14))
+    s = alternar(store, jira, c, 2, sp(13, 14, 3)).sessao
+    jira.fail_update = True
+    with pytest.raises(cv.ChamadoErro) as e:
+        run(cv.acao_ajustar(store, lambda: jira, s.id, 2, 5400))
+    assert "Jira fora do ar" in e.value.msg
+    assert store.get_sessao(s.id).duracao_confirmada_seg == 180
+
+
+def test_ajustar_sessao_pendente_ou_aberta_e_recusado(env):
+    store, jira, c = env
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    with pytest.raises(cv.ChamadoErro):
+        run(cv.acao_ajustar(store, lambda: jira, s.id, 2, 600))
+    jira.fail_worklog = True
+    p = alternar(store, jira, c, 2, sp(13, 15)).sessao
+    with pytest.raises(cv.ChamadoErro):
+        run(cv.acao_ajustar(store, lambda: jira, p.id, 2, 600))
+    assert jira.n("atualizar") == []
+
+
+# ---- resolver ---------------------------------------------------------------------
+def test_resolver_com_sessao_aberta_registra_e_calcula_total_depois(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
     with pytest.raises(cv.ChamadoErro):
         run(cv.acao_resolver(store, lambda: jira, c.id, 1, sp(13, 15)))
     r = run(cv.acao_resolver(store, lambda: jira, c.id, 2, sp(13, 15)))
-    assert r.sessao_pausada is not None and r.pendentes == 1 and r.erro_jira is None
-    assert r.chamado.status == "resolvido"
+    assert r.erro_jira is None and r.chamado.status == "resolvido"
+    assert r.registrada and r.sessao.status == "enviada" and r.pendentes == 0
+    assert r.total_seg == 3600  # o bug antigo mostrava 0min (total calculado antes)
     assert ("transicionar", "CH-1", "done") in jira.calls
-    msg = cv.format_resolvido(r.chamado, r.total_seg, r.pendentes)
-    assert "<@1>" in msg and "<@2>" in msg and "aguardando confirmação" in msg
+    msg = cv.format_resolvido(r.chamado, r.total_seg, r.pendentes, "Joyce")
+    assert msg == "<@1> ✅ Resolvido por Joyce · Total: 1h00"
+
+
+def test_resolver_com_jira_fora_no_worklog_sinaliza_pendente(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
+    jira.fail_worklog = True
+    r = run(cv.acao_resolver(store, lambda: jira, c.id, 2, sp(13, 15)))
+    assert r.chamado.status == "resolvido" and not r.registrada and r.pendentes == 1
+    assert r.total_seg == 0 and r.sessao.status == "pendente"
+    assert "registro pendente" in cv.format_resolvido(r.chamado, r.total_seg, r.pendentes, "J")
 
 
 def test_resolver_falha_jira_nao_resolve(env):
@@ -283,19 +462,6 @@ def test_resolver_falha_jira_nao_resolve(env):
     jira.fail_transition = True
     r = run(cv.acao_resolver(store, lambda: jira, c.id, 2, sp(13, 15)))
     assert r.erro_jira and store.get_chamado(c.id).status != "resolvido"
-
-
-def test_continuar_e_pausar_no_corte(env):
-    store, jira, c = env
-    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
-    with pytest.raises(cv.ChamadoErro):
-        run(cv.acao_continuar(store, s.id, 1, sp(13, 17, 1)))
-    n = run(cv.acao_continuar(store, s.id, 2, sp(13, 17, 1)))
-    assert n.corte == sp(13, 19, 1)
-    p = cv.acao_pausar_no_corte(store, s.id, 2)
-    assert p.fim == n.corte
-    with pytest.raises(cv.ChamadoErro):
-        cv.acao_pausar_no_corte(store, s.id, 2)
 
 
 def test_criar_chamado_jira_falha_no_vinculo_nao_desfaz():
@@ -310,80 +476,349 @@ def test_criar_chamado_jira_falha_no_vinculo_nao_desfaz():
                                                prioridade=None)
 
 
-# ---- loop de corte ------------------------------------------------------------
-def test_processar_cortes(env):
+# ---- loop (5 min) --------------------------------------------------------------------
+def rodar_ciclo(store, jira, now):
+    atualizados = []
+
+    async def card(cid):
+        atualizados.append(cid)
+
+    return run(cv.processar_cortes(store, lambda: jira, now, card)), atualizados
+
+
+def test_loop_pausa_vencidas_no_corte_e_registra_sem_mensagens(env):
     store, jira, c = env
-    store.upsert_usuario(3, "acc3", "Ana")
-    c2 = store.criar_chamado("CH-2", 1, "Outro", responsavel_id=3, thread_id=600)
-    s_aviso = store.iniciar_sessao(c.id, 2, sp(13, 14))   # corte 17:00
-    s_auto = store.iniciar_sessao(c2.id, 3, sp(13, 9))    # corte 17:00 também
-    store.marcar_avisada(s_auto.id, sp(13, 16, 30))       # aviso já passou da graça (30 min)
-    avisos, autos = [], []
-
-    async def av(s): avisos.append(s.id)
-    async def au(s): autos.append(s)
-
-    assert run(cv.processar_cortes(store, sp(13, 16, 59), av, au)) == (0, 0)
-    assert run(cv.processar_cortes(store, sp(13, 17, 10), av, au)) == (1, 1)
-    assert avisos == [s_aviso.id] and autos[0].id == s_auto.id
-    pausada = store.get_sessao(s_auto.id)
-    assert pausada.status == "pendente" and pausada.auto_pausada and pausada.fim == sp(13, 17)
-    assert store.get_sessao(s_aviso.id).aviso_em is not None
-    # não reavisa
-    avisos.clear()
-    assert run(cv.processar_cortes(store, sp(13, 17, 20), av, au)) == (0, 0)
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))  # corte 17:00
+    assert rodar_ciclo(store, jira, sp(13, 16, 59)) == ((0, 0), [])
+    (pausadas, reenviadas), atualizados = rodar_ciclo(store, jira, sp(13, 17, 10))
+    assert (pausadas, reenviadas) == (1, 0) and atualizados == [c.id]
+    p = store.get_sessao(s.id)
+    assert p.status == "enviada" and p.auto_pausada and p.fim == sp(13, 17)
+    assert p.duracao_confirmada_seg == 3 * 3600
+    assert "automaticamente às 17:00" in cv.status_text_for(store, store.get_chamado(c.id))
+    assert rodar_ciclo(store, jira, sp(13, 17, 20)) == ((0, 0), [])  # nada repetido
+    assert len(jira.n("worklog")) == 1
 
 
-def test_processar_cortes_uma_falha_nao_para_o_loop(env):
+def test_loop_reenvia_pendentes(env):
+    store, jira, c = env
+    alternar(store, jira, c, 2, sp(13, 14))
+    jira.fail_worklog = True
+    p = alternar(store, jira, c, 2, sp(13, 15)).sessao
+    assert rodar_ciclo(store, jira, sp(13, 15, 5))[0] == (0, 0)  # Jira ainda fora
+    assert store.get_sessao(p.id).status == "pendente"
+    jira.fail_worklog = False
+    (pausadas, reenviadas), atualizados = rodar_ciclo(store, jira, sp(13, 15, 10))
+    assert (pausadas, reenviadas) == (0, 1) and atualizados == [c.id]
+    assert store.get_sessao(p.id).status == "enviada"
+    assert store.total_segundos_enviados(c.id) == 3600
+
+
+def test_loop_auto_pausa_com_jira_fora_fica_pendente_e_tenta_depois(env):
+    store, jira, c = env
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    jira.fail_worklog = True
+    (pausadas, _), atualizados = rodar_ciclo(store, jira, sp(13, 17, 10))
+    assert pausadas == 1 and atualizados == [c.id]  # card atualizado com "pendente"
+    assert store.get_sessao(s.id).status == "pendente"
+    jira.fail_worklog = False
+    assert rodar_ciclo(store, jira, sp(13, 17, 15))[0] == (0, 1)
+    assert store.get_sessao(s.id).status == "enviada"
+
+
+def test_loop_uma_falha_nao_para_as_demais(env):
     store, jira, c = env
     store.upsert_usuario(3, "acc3", "Ana")
     c2 = store.criar_chamado("CH-2", 1, "Outro", responsavel_id=3, thread_id=600)
     s1 = store.iniciar_sessao(c.id, 2, sp(13, 14))
     s2 = store.iniciar_sessao(c2.id, 3, sp(13, 14))
-    ok = []
 
-    async def av(s):
-        if s.id == s1.id:
-            raise RuntimeError("tópico apagado")
-        ok.append(s.id)
+    async def card(cid):
+        if cid == c.id:
+            raise RuntimeError("card apagado")
 
-    async def au(s): pass
-
-    assert run(cv.processar_cortes(store, sp(13, 17, 5), av, au)) == (1, 0)
-    assert ok == [s2.id]
-    assert store.get_sessao(s1.id).aviso_em is None  # tenta de novo no próximo ciclo
+    assert run(cv.processar_cortes(store, lambda: jira, sp(13, 17, 5), card)) == (2, 0)
+    assert store.get_sessao(s1.id).status == "enviada" and store.get_sessao(s2.id).status == "enviada"
 
 
-def test_auto_pausa_sem_aviso_usa_corte_como_fim(env):
+def test_loop_jira_inacessivel_nao_levanta(env):
     store, jira, c = env
-    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
-    au = []
+    store.iniciar_sessao(c.id, 2, sp(13, 14))
 
-    async def noop(s): pass
-    async def grava(s): au.append(s)
+    def sem_jira():
+        raise JiraError("não configurado")
 
-    # bot ficou fora: já passou corte + 30min sem aviso registrado
-    assert run(cv.processar_cortes(store, sp(13, 18, 0), noop, grava)) == (0, 1)
-    assert au[0].fim == sp(13, 17)
+    async def card(cid): pass
+
+    assert run(cv.processar_cortes(store, sem_jira, sp(13, 17, 5), card)) == (1, 0)
+    assert len(store.sessoes_pendentes()) == 1
 
 
-def test_runner_envia_aviso_com_botoes(env, monkeypatch):
-    store, jira, c = env
-    monkeypatch.setattr(cv, "_store", lambda: store)
-    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+# ---- localizar o card ---------------------------------------------------------------
+def test_localizar_card_novo_fica_no_canal_pai(env):
+    store, _, c = env
+    c = store.vincular_thread(c.id, 900, 900)
+    pai = MagicMock()
+    pai.fetch_message = AsyncMock(return_value="CARD")
+    thread = MagicMock()
+    thread.parent = pai
+    client = MagicMock()
+    client.get_channel.return_value = thread
+    assert run(cv.localizar_card(client, c)) == "CARD"
+    pai.fetch_message.assert_awaited_once_with(900)
+
+
+def test_localizar_card_novo_sem_topico_usa_canal_configurado(env, monkeypatch):
+    store, _, c = env
+    c = store.vincular_thread(c.id, 900, 900)
+    monkeypatch.setenv("CHAMADOS_CHANNEL_ID", "42")
+    pai = MagicMock()
+    pai.fetch_message = AsyncMock(return_value="CARD")
+    client = MagicMock()
+    client.get_channel.side_effect = lambda i: pai if i == 42 else None
+    client.fetch_channel = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=404), "x"))
+    assert run(cv.localizar_card(client, c)) == "CARD"
+
+
+def test_localizar_card_antigo_fica_dentro_do_topico(env):
+    store, _, c = env
+    c = store.vincular_thread(c.id, 500, 501)
     thread = MagicMock(archived=True)
     thread.edit = AsyncMock()
-    thread.send = AsyncMock()
-    bot = MagicMock()
-    bot.get_channel.return_value = thread
-    runner = cv.CortesRunner(bot)
-    run(runner.enviar_aviso(s))
+    thread.fetch_message = AsyncMock(return_value="CARD")
+    client = MagicMock()
+    client.get_channel.return_value = thread
+    assert run(cv.localizar_card(client, c)) == "CARD"
     thread.edit.assert_awaited_once_with(archived=False)
-    kw = thread.send.await_args.kwargs
-    assert "já passou do seu horário de saída (17:00)" in kw["content"] and "<@2>" in kw["content"]
-    assert {i.item.custom_id for i in kw["view"].children} == {f"aviso:continuar:{s.id}", f"aviso:pausar:{s.id}"}
-    assert "Pausar às 17:00" in [i.item.label for i in kw["view"].children]
+    thread.fetch_message.assert_awaited_once_with(501)
 
+
+def test_localizar_card_sem_vinculo(env):
+    store, _, c = env
+    with pytest.raises(LookupError):
+        run(cv.localizar_card(MagicMock(), c))
+
+
+def test_refresh_panel_edita_card_novo(env, monkeypatch):
+    store, _, c = env
+    monkeypatch.setattr(cv, "_store", lambda: store)
+    c = store.vincular_thread(c.id, 900, 900)
+    embed = cv.build_card_embed(key="CH-1", url=None, solicitante_id=1, responsavel_id=2,
+                                descricao="d", tarefa=None, tarefa_url=None,
+                                status_text="🆕 Aguardando início")
+    msg = MagicMock(embeds=[embed])
+    msg.edit = AsyncMock()
+    pai = MagicMock()
+    pai.fetch_message = AsyncMock(return_value=msg)
+    client = MagicMock()
+    thread = MagicMock()
+    thread.parent = pai
+    client.get_channel.return_value = thread
+    store.iniciar_sessao(c.id, 2, sp(13, 14))
+    run(cv.refresh_panel(client, c.id))
+    kw = msg.edit.await_args.kwargs
+    assert "Em andamento desde" in kw["embed"].description and kw["embed"].colour.value == 0xEAB308
+    assert kw["view"].children[0].item.label == "⏸ Pausar"
+    run(cv.refresh_panel(MagicMock(get_channel=MagicMock(side_effect=RuntimeError)), c.id))  # não levanta
+
+
+# ---- handlers (camada Discord fina) ---------------------------------------------------
+def fake_interaction(uid, embed=None):
+    i = MagicMock()
+    i.user.id = uid
+    i.user.display_name = "Joyce"
+    i.response.defer = AsyncMock()
+    i.response.is_done.return_value = True
+    i.response.send_message = AsyncMock()
+    i.edit_original_response = AsyncMock()
+    i.followup.send = AsyncMock()
+    i.message.embeds = [embed] if embed else []
+    return i
+
+
+def card_embed():
+    return cv.build_card_embed(key="CH-1", url=None, solicitante_id=1, responsavel_id=2,
+                               descricao="d", tarefa=None, tarefa_url=None,
+                               status_text="🆕 Aguardando início")
+
+
+@pytest.fixture
+def hnd(env, monkeypatch):
+    store, jira, c = env
+    monkeypatch.setattr(cv, "_store", lambda: store)
+    monkeypatch.setattr(cv, "_jira", lambda: jira)
+    clock = {"now": sp(13, 14)}
+    monkeypatch.setattr(cv, "_agora", lambda: clock["now"])
+    store.vincular_thread(c.id, 900, 900)
+    return store, jira, c, clock
+
+
+def test_handler_iniciar_edita_o_card_sem_mensagens_novas(hnd):
+    store, jira, c, clock = hnd
+    i = fake_interaction(2, card_embed())
+    run(cv.handle_chamado(i, "alternar", c.id))
+    i.response.defer.assert_awaited_once()
+    kw = i.edit_original_response.await_args.kwargs
+    assert "Em andamento desde" in kw["embed"].description
+    assert kw["view"].children[0].item.label == "⏸ Pausar"
+    i.followup.send.assert_not_awaited()
+    i.channel.send.assert_not_called()
+
+
+def test_handler_pausar_registra_e_oferece_ajustar(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    clock["now"] = sp(13, 14, 3)
+    i = fake_interaction(2, card_embed())
+    run(cv.handle_chamado(i, "alternar", c.id))
+    kw = i.edit_original_response.await_args.kwargs
+    assert "Pausado · Registrado: 3min" in kw["embed"].description
+    args, fkw = i.followup.send.await_args
+    assert args[0] == "⏸ 3min registradas no Jira" and fkw["ephemeral"] is True
+    assert isinstance(fkw["view"], cv.AjusteView) and fkw["view"].timeout == 900
+    assert [b.label for b in fkw["view"].children] == ["✏️ Ajustar"]
+
+
+def test_handler_pausar_com_jira_fora_avisa_que_vai_tentar_de_novo(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    jira.fail_worklog = True
+    clock["now"] = sp(13, 15)
+    i = fake_interaction(2, card_embed())
+    run(cv.handle_chamado(i, "alternar", c.id))
+    assert "registro pendente" in i.edit_original_response.await_args.kwargs["embed"].description
+    assert i.followup.send.await_args.args[0] == cv.MSG_PENDENTE
+    assert "view" not in i.followup.send.await_args.kwargs
+
+
+def test_handler_botao_de_outra_pessoa_e_recusado_antes_do_defer(hnd):
+    store, jira, c, clock = hnd
+    i = fake_interaction(1, card_embed())
+    with pytest.raises(cv.ChamadoErro):
+        run(cv.handle_chamado(i, "alternar", c.id))
+    i.response.defer.assert_not_awaited()
+
+
+def test_handler_botao_antigo_pausar_funciona_como_alternar(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "iniciar", c.id))
+    assert store.sessao_aberta_do_chamado(c.id) is not None
+    clock["now"] = sp(13, 14, 10)
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "pausar", c.id))
+    assert store.sessao_aberta_do_chamado(c.id) is None and store.total_segundos_enviados(c.id) == 600
+
+
+def test_handler_resolver_uma_unica_mensagem_com_uma_mencao(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    clock["now"] = sp(13, 15)
+    thread = MagicMock(archived=False)
+    thread.send = AsyncMock()
+    i = fake_interaction(2, card_embed())
+    i.client.get_channel.return_value = thread
+    run(cv.handle_chamado(i, "resolver", c.id))
+    assert store.get_chamado(c.id).status == "resolvido"
+    # card sem botões
+    assert i.edit_original_response.await_args.kwargs["view"] is None
+    assert i.edit_original_response.await_args.kwargs["embed"].colour.value == 0x16A34A
+    # uma só mensagem pública, no tópico, mencionando só o solicitante
+    thread.send.assert_awaited_once()
+    assert thread.send.await_args.args[0] == "<@1> ✅ Resolvido por Joyce · Total: 1h00"
+    am = thread.send.await_args.kwargs["allowed_mentions"]
+    assert [u.id for u in am.users] == [1] and am.roles is False and am.everyone is False
+    i.channel.send.assert_not_called()
+    # ephemeral com Ajustar (acabou de registrar)
+    args, fkw = i.followup.send.await_args
+    assert args[0] == "✅ 1h00 registradas no Jira" and isinstance(fkw["view"], cv.AjusteView)
+
+
+def test_handler_resolver_falha_no_jira_mantem_aberto_sem_aviso_publico(hnd):
+    store, jira, c, clock = hnd
+    jira.fail_transition = True
+    thread = MagicMock(archived=False)
+    thread.send = AsyncMock()
+    i = fake_interaction(2, card_embed())
+    i.client.get_channel.return_value = thread
+    run(cv.handle_chamado(i, "resolver", c.id))
+    assert store.get_chamado(c.id).status != "resolvido"
+    thread.send.assert_not_awaited()
+    assert "O chamado continua aberto" in i.followup.send.await_args.args[0]
+
+
+def test_ajuste_modal_atualiza_jira_card_e_responde_ephemeral(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    clock["now"] = sp(13, 14, 3)
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    s = store.sessoes_do_chamado(c.id)[0]
+
+    async def go():
+        modal = cv.AjusteModal(s)
+        assert modal.duracao.default == "3min" and timer.parse_duracao(modal.duracao.default) == 180
+        modal.duracao._value = "1h30"
+        i = fake_interaction(2)
+        i.client.get_channel.return_value = None
+        await modal.on_submit(i)
+        return i
+
+    i = run(go())
+    assert i.followup.send.await_args.args[0] == "Ajustado para 1h30"
+    assert jira.n("atualizar")[-1] == ("atualizar", "CH-1", "w1", 5400)
+    assert store.total_segundos_enviados(c.id) == 5400
+
+
+def test_ajuste_modal_duracao_invalida_nao_chama_jira(hnd):
+    store, jira, c, clock = hnd
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    clock["now"] = sp(13, 14, 3)
+    run(cv.handle_chamado(fake_interaction(2, card_embed()), "alternar", c.id))
+    s = store.sessoes_do_chamado(c.id)[0]
+
+    async def go():
+        modal = cv.AjusteModal(s)
+        modal.duracao._value = "abc"
+        i = fake_interaction(2)
+        await modal.on_submit(i)
+        return i
+
+    i = run(go())
+    assert "reconhecida" in i.followup.send.await_args.args[0]
+    assert jira.n("atualizar") == []
+
+
+# ---- botões de mensagens antigas ---------------------------------------------------------
+def test_sessao_ajustar_e_descartar_antigos_mandam_usar_o_card(hnd):
+    store, jira, c, clock = hnd
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    store.pausar_sessao(s.id, sp(13, 15))
+    for acao in ("ajustar", "descartar", "confirmar"):
+        if acao == "confirmar":
+            continue
+        with pytest.raises(cv.ChamadoErro) as e:
+            run(cv.handle_sessao_legado(fake_interaction(2), acao, s.id))
+        assert e.value.msg == cv.MSG_VERSAO_ANTERIOR
+    assert store.get_sessao(s.id).status == "pendente"
+
+
+def test_sessao_confirmar_antigo_registra_se_pendente(hnd):
+    store, jira, c, clock = hnd
+    s = store.iniciar_sessao(c.id, 2, sp(13, 14))
+    store.pausar_sessao(s.id, sp(13, 15))
+    with pytest.raises(cv.ChamadoErro):  # só o dono
+        run(cv.handle_sessao_legado(fake_interaction(1), "confirmar", s.id))
+    i = fake_interaction(2)
+    run(cv.handle_sessao_legado(i, "confirmar", s.id))
+    assert store.get_sessao(s.id).status == "enviada" and len(jira.n("worklog")) == 1
+    assert "registradas no Jira" in i.edit_original_response.await_args.kwargs["content"]
+    with pytest.raises(cv.ChamadoErro) as e:  # segunda vez: já processada
+        run(cv.handle_sessao_legado(fake_interaction(2), "confirmar", s.id))
+    assert e.value.msg == cv.MSG_VERSAO_ANTERIOR
+
+
+def test_aviso_antigo_manda_usar_o_card(hnd):
+    i = fake_interaction(2)
+    run(cv.AvisoButton("continuar", 5).callback(i))
+    assert i.followup.send.await_args.args[0] == cv.MSG_VERSAO_ANTERIOR
 
 # ---- filtro do on_message -----------------------------------------------------
 def _msg(channel):
@@ -645,12 +1080,12 @@ def test_abrir_valida_entradas(env, kw):
     assert jira.calls == []
 
 
-def test_embed_do_painel_mostra_tipo_e_urgencia():
-    e = cv.build_panel_embed(key="CH-1", titulo="t", url=None, solicitante_id=1, responsavel_id=2,
-                             descricao="d", tarefa=None, tarefa_url=None, status_text="s",
-                             tipo="Bug", urgencia="Alta")
-    campos = {f.name: f.value for f in e.fields}
-    assert campos["Tipo"] == "Bug" and campos["Urgência"] == "Alta"
+def test_card_mostra_tipo_e_urgencia_no_titulo_e_na_linha():
+    e = cv.build_card_embed(key="CH-1", url=None, solicitante_id=1, responsavel_id=2,
+                            descricao="d", tarefa=None, tarefa_url=None, status_text="s",
+                            tipo="Bug", urgencia="Alta")
+    assert e.title == "CH-1 · Bug" and "Urgência Alta" in e.description
+
 
 
 def test_modal_constroi_com_componentes_corretos():
