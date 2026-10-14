@@ -109,10 +109,8 @@ def test_fluxo_completo_duas_sessoes_dois_worklogs(store):
     s2 = store.pausar_sessao(s2.id, sp(14, 10, 30))
     assert [s.id for s in store.sessoes_pendentes_do_chamado(c.id)] == [s1.id, s2.id]
 
-    store.confirmar_sessao(s1.id, 2 * 3600)
-    store.marcar_enviada(s1.id, "10001")
-    store.confirmar_sessao(s2.id, 80 * 60)
-    store.marcar_enviada(s2.id, "10002")
+    store.registrar_envio(s1.id, 2 * 3600, "10001")
+    store.registrar_envio(s2.id, 80 * 60, "10002")
     assert store.total_segundos_enviados(c.id) == 2 * 3600 + 80 * 60
     assert store.sessoes_pendentes_do_chamado(c.id) == []
 
@@ -120,25 +118,67 @@ def test_fluxo_completo_duas_sessoes_dois_worklogs(store):
     assert c.status == "resolvido" and c.resolvido_em is not None
 
 
-def test_continuar_adia_e_limpa_aviso(store):
-    c = novo(store)
-    s = store.iniciar_sessao(c.id, JOYCE, sp(13, 14))
-    s = store.marcar_avisada(s.id, sp(13, 17, 1))
-    assert s.aviso_em == sp(13, 17, 1).astimezone(timezone.utc)
-    s = store.continuar_sessao(s.id, sp(13, 17, 10))
-    assert s.aviso_em is None and s.corte == sp(13, 19, 10)
-    assert timer.sessoes_para_avisar([s], sp(13, 18)) == []
-
-
-def test_auto_pausa_retroativa_via_store(store):
+def test_pausa_automatica_retroativa_via_store(store):
     c = novo(store)
     store.iniciar_sessao(c.id, JOYCE, sp(13, 14))
     agora = sp(14, 9)  # bot ficou fora do ar a noite toda
-    for s, fim in timer.sessoes_para_auto_pausar(store.sessoes_abertas(), agora):
+    for s, fim in timer.sessoes_vencidas(store.sessoes_abertas(), agora):
         store.pausar_sessao(s.id, fim, auto=True)
     p = store.sessoes_pendentes_do_chamado(c.id)[0]
     assert p.auto_pausada and p.fim == sp(13, 17).astimezone(timezone.utc)
     assert store.sessoes_abertas() == []
+
+
+def test_registrar_envio_atomico(store):
+    c = novo(store)
+    s = store.iniciar_sessao(c.id, JOYCE, sp(13, 14))
+    store.pausar_sessao(s.id, sp(13, 15))
+    e = store.registrar_envio(s.id, 3000, "42")
+    assert (e.status, e.duracao_confirmada_seg, e.worklog_id) == ("enviada", 3000, "42")
+    assert store.total_segundos_enviados(c.id) == 3000
+    with pytest.raises(TransicaoInvalida):
+        store.registrar_envio(s.id, 3000, "43")   # já enviada
+    with pytest.raises(TransicaoInvalida):
+        store.registrar_envio(9999, 60, "1")
+
+
+def test_registrar_envio_rejeita_aberta_e_duracao_invalida(store):
+    c = novo(store)
+    s = store.iniciar_sessao(c.id, JOYCE, sp(13, 14))
+    with pytest.raises(TransicaoInvalida):
+        store.registrar_envio(s.id, 600, "1")     # ainda aberta
+    store.pausar_sessao(s.id, sp(13, 15))
+    with pytest.raises(ValueError):
+        store.registrar_envio(s.id, 0, "1")
+    assert store.get_sessao(s.id).status == "pendente"
+
+
+def test_ajustar_sessao_enviada_so_em_enviada(store):
+    c = novo(store)
+    s = store.iniciar_sessao(c.id, JOYCE, sp(13, 14))
+    with pytest.raises(TransicaoInvalida):
+        store.ajustar_sessao_enviada(s.id, 600)   # aberta
+    store.pausar_sessao(s.id, sp(13, 15))
+    with pytest.raises(TransicaoInvalida):
+        store.ajustar_sessao_enviada(s.id, 600)   # pendente
+    store.registrar_envio(s.id, 3600, "7")
+    with pytest.raises(ValueError):
+        store.ajustar_sessao_enviada(s.id, 17 * 3600)
+    a = store.ajustar_sessao_enviada(s.id, 1800)
+    assert a.status == "enviada" and a.duracao_confirmada_seg == 1800 and a.worklog_id == "7"
+    assert store.total_segundos_enviados(c.id) == 1800
+
+
+def test_sessoes_pendentes_de_todos_os_chamados(store):
+    c1, c2 = novo(store, "CHAM-1", 1), novo(store, "CHAM-2", 2)
+    s1 = store.iniciar_sessao(c1.id, JOYCE, sp(13, 10))
+    s2 = store.iniciar_sessao(c2.id, 333, sp(13, 10))
+    assert store.sessoes_pendentes() == []
+    store.pausar_sessao(s2.id, sp(13, 11))
+    store.pausar_sessao(s1.id, sp(13, 11))
+    assert [s.id for s in store.sessoes_pendentes()] == [s1.id, s2.id]
+    store.registrar_envio(s1.id, 600, "1")
+    assert [s.id for s in store.sessoes_pendentes()] == [s2.id]
 
 
 def test_pausar_nao_deixa_fim_antes_do_inicio(store):
@@ -150,37 +190,14 @@ def test_pausar_nao_deixa_fim_antes_do_inicio(store):
 def test_transicoes_invalidas_sessao(store):
     c = novo(store)
     s = store.iniciar_sessao(c.id, JOYCE, sp(13, 10))
-    with pytest.raises(TransicaoInvalida):
-        store.confirmar_sessao(s.id, 600)       # ainda aberta
-    with pytest.raises(TransicaoInvalida):
-        store.marcar_enviada(s.id, "1")         # ainda aberta
     store.pausar_sessao(s.id, sp(13, 11))
-    for fn in (lambda: store.pausar_sessao(s.id, sp(13, 12)),
-               lambda: store.continuar_sessao(s.id, sp(13, 12)),
-               lambda: store.marcar_avisada(s.id, sp(13, 12)),
-               lambda: store.marcar_enviada(s.id, "1")):   # pendente sem confirmar
-        with pytest.raises(TransicaoInvalida):
-            fn()
-    with pytest.raises(ValueError):
-        store.confirmar_sessao(s.id, 0)
-    with pytest.raises(ValueError):
-        store.confirmar_sessao(s.id, 17 * 3600)
-    store.confirmar_sessao(s.id, 600)
-    store.marcar_enviada(s.id, "1")
-    for fn in (lambda: store.descartar_sessao(s.id), lambda: store.confirmar_sessao(s.id, 600),
-               lambda: store.marcar_enviada(s.id, "2")):
-        with pytest.raises(TransicaoInvalida):
-            fn()
+    with pytest.raises(TransicaoInvalida):
+        store.pausar_sessao(s.id, sp(13, 12))   # já pendente
+    store.registrar_envio(s.id, 600, "1")
+    with pytest.raises(TransicaoInvalida):
+        store.pausar_sessao(s.id, sp(13, 12))   # já enviada
     with pytest.raises(TransicaoInvalida):
         store.pausar_sessao(9999, sp(13, 12))
-
-
-def test_descartar_libera_pessoa_e_nao_conta_no_total(store):
-    c = novo(store)
-    s = store.iniciar_sessao(c.id, JOYCE, sp(13, 10))
-    assert store.descartar_sessao(s.id).status == "descartada"
-    store.iniciar_sessao(c.id, JOYCE, sp(13, 11))  # nao levanta
-    assert store.total_segundos_enviados(c.id) == 0
 
 
 def test_transicoes_invalidas_chamado(store):

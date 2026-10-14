@@ -624,7 +624,7 @@ class JiraClient:
                 "inwardIssue": {"key": origem},
                 "outwardIssue": {"key": chamado},
             },
-            ok=(201,),
+            ok=(200, 201),  # o Jira Cloud costuma responder 200
         )
 
     def transicionar(self, key: str, categoria: StatusCategory) -> None:
@@ -683,6 +683,21 @@ class JiraClient:
         if wid is None:
             raise JiraError("Jira indisponível no momento.")
         return str(wid)
+
+    def atualizar_worklog(self, key: str, worklog_id: str, segundos: int) -> None:
+        """Ajusta a duração de um worklog já registrado (arredondada ao minuto, mín. 60s)."""
+        key = self._validar_issue_key(key)
+        wid = str(worklog_id or "")
+        if not wid.isascii() or not wid.isdigit():
+            raise JiraError("Registro de horas inválido.")
+        duracao = max(60, int(round(segundos / 60.0)) * 60)
+        self._request(
+            "PUT", f"/rest/api/3/issue/{key}/worklog/{wid}", "jira_atualizar_worklog",
+            params={"adjustEstimate": "leave"},
+            json={"timeSpentSeconds": duracao},
+            ok=(200,),
+            errors={404: "Registro de horas não encontrado no Jira."},
+        )
 
     def buscar_usuario_por_email(self, email: str) -> Optional[tuple[str, str]]:
         """Retorna (accountId, displayName) ou None se não houver usuário."""

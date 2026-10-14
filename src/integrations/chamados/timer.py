@@ -2,24 +2,25 @@
 
 O "cronômetro" não conta segundos: cada sessão guarda só início/fim. Todas as funções
 recebem `now` como parâmetro e trabalham com datetimes aware.
+
+Ao atingir o corte (horário de saída do dia; ou início + 2h se começou após a saída), a
+sessão é pausada automaticamente, sem aviso, com o fim cravado no corte.
 """
 
 import re
 from datetime import datetime, time, timedelta
-from typing import Iterable, Optional, Protocol
+from typing import Iterable, Protocol
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/Sao_Paulo")
 HORARIO_SAIDA_PADRAO = "17:00"
-EXTENSAO = timedelta(hours=2)        # hora extra / "Continuar" adia por 2h
-GRACA_AVISO = timedelta(minutes=30)  # espera pela resposta ao aviso antes de auto-pausar
+EXTENSAO = timedelta(hours=2)        # duração máxima de uma sessão iniciada após a saída
 DURACAO_MAXIMA_SEG = 16 * 3600
 
 
 class _SessaoLike(Protocol):
     inicio: datetime
     corte: datetime
-    aviso_em: Optional[datetime]
 
 
 def _aware(dt: datetime) -> datetime:
@@ -58,36 +59,19 @@ def calcular_corte(inicio: datetime, horario_saida: str = HORARIO_SAIDA_PADRAO) 
     return local + EXTENSAO
 
 
-def corte_apos_continuar(now: datetime) -> datetime:
-    """Depois de clicar em 'Continuar', o próximo corte é agora + 2h."""
-    return _aware(now).astimezone(TZ) + EXTENSAO
-
-
 def duracao_segundos(inicio: datetime, fim: datetime) -> int:
     """Duração inteira em segundos (nunca negativa)."""
     return max(0, int((_aware(fim) - _aware(inicio)).total_seconds()))
 
 
-def sessoes_para_avisar(sessoes: Iterable[_SessaoLike], now: datetime) -> list:
-    """Sessões abertas cujo corte já passou e ainda não receberam aviso."""
-    _aware(now)
-    return [s for s in sessoes if s.aviso_em is None and s.corte <= now]
+def sessoes_vencidas(sessoes: Iterable[_SessaoLike], now: datetime) -> list[tuple]:
+    """[(sessao, fim)] das sessões abertas cujo corte já passou; fim = corte (nunca `now`).
 
-
-def prazo_auto_pausa(sessao: _SessaoLike) -> datetime:
-    """Momento a partir do qual a sessão é auto-pausada: 30 min após o aviso.
-
-    Sem aviso registrado (bot fora do ar), conta a partir do corte, como se o aviso
-    tivesse saído na hora.
+    Sem aviso nem prazo de graça: no horário de saída o cronômetro pausa sozinho. Funciona
+    retroativamente (bot fora do ar): o tempo registrado para no corte, não no retorno.
     """
-    return (sessao.aviso_em or sessao.corte) + GRACA_AVISO
-
-
-def sessoes_para_auto_pausar(sessoes: Iterable[_SessaoLike], now: datetime) -> list[tuple]:
-    """[(sessao, fim)] das sessões a pausar automaticamente; fim = corte (não `now`)."""
     _aware(now)
-    return [(s, max(s.corte, s.inicio)) for s in sessoes
-            if s.corte <= now and prazo_auto_pausa(s) <= now]
+    return [(s, max(s.corte, s.inicio)) for s in sessoes if s.corte <= now]
 
 
 def formatar_duracao(segundos: int) -> str:

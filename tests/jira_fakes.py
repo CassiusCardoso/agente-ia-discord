@@ -14,9 +14,10 @@ def fake_resp(status=200, payload=None):
     return r
 
 
-def fake_client(get=(), post=()):
+def fake_client(get=(), post=(), put=()):
     session = MagicMock()
     session.headers = {}
     session.get.side_effect = list(get)
     session.post.side_effect = list(post)
+    session.put.side_effect = list(put)
     return JiraClient(BASE, "a@b.com", "tok", session=session), session
