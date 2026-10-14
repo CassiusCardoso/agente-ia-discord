@@ -344,7 +344,7 @@ class ChamadosStore:
             return self._sessao_ou_erro(cur.lastrowid)
 
     def pausar_sessao(self, sessao_id: int, fim: datetime, auto: bool = False) -> Sessao:
-        """aberta -> pendente (aguardando confirmação). `fim` é limitado a >= início."""
+        """aberta -> pendente (aguardando envio ao Jira). `fim` é limitado a >= início."""
         with self._lock, self._db:
             s = self._sessao_ou_erro(sessao_id)
             self._exigir(s, "aberta", acao="pausar")
@@ -355,50 +355,25 @@ class ChamadosStore:
                              (s.chamado_id,))
             return self._sessao_ou_erro(sessao_id)
 
-    def continuar_sessao(self, sessao_id: int, now: datetime) -> Sessao:
-        """Adia: limpa o aviso e define corte = now + 2h."""
-        with self._lock, self._db:
-            s = self._sessao_ou_erro(sessao_id)
-            self._exigir(s, "aberta", acao="continuar")
-            self._db.execute("UPDATE sessoes SET aviso_em=NULL, corte=? WHERE id=?",
-                             (_iso(timer.corte_apos_continuar(now)), sessao_id))
-            return self._sessao_ou_erro(sessao_id)
-
-    def marcar_avisada(self, sessao_id: int, now: datetime) -> Sessao:
-        with self._lock, self._db:
-            s = self._sessao_ou_erro(sessao_id)
-            self._exigir(s, "aberta", acao="avisar")
-            self._db.execute("UPDATE sessoes SET aviso_em=? WHERE id=?", (_iso(now), sessao_id))
-            return self._sessao_ou_erro(sessao_id)
-
-    def confirmar_sessao(self, sessao_id: int, duracao_seg: int) -> Sessao:
-        """Fixa a duração a enviar (sessão segue 'pendente' até `marcar_enviada`).
-        Pode ser chamada de novo para reajustar."""
+    def registrar_envio(self, sessao_id: int, duracao_seg: int, worklog_id: str) -> Sessao:
+        """pendente -> enviada numa transação: grava a duração e o id do worklog no Jira."""
         timer.validar_duracao(duracao_seg)
         with self._lock, self._db:
             s = self._sessao_ou_erro(sessao_id)
-            self._exigir(s, "pendente", acao="confirmar")
+            self._exigir(s, "pendente", acao="enviar")
+            self._db.execute(
+                "UPDATE sessoes SET duracao_confirmada_seg=?, status='enviada', worklog_id=?"
+                " WHERE id=?", (int(duracao_seg), str(worklog_id), sessao_id))
+            return self._sessao_ou_erro(sessao_id)
+
+    def ajustar_sessao_enviada(self, sessao_id: int, duracao_seg: int) -> Sessao:
+        """Altera a duração de uma sessão já enviada (o Jira é atualizado por quem chama)."""
+        timer.validar_duracao(duracao_seg)
+        with self._lock, self._db:
+            s = self._sessao_ou_erro(sessao_id)
+            self._exigir(s, "enviada", acao="ajustar")
             self._db.execute("UPDATE sessoes SET duracao_confirmada_seg=? WHERE id=?",
                              (int(duracao_seg), sessao_id))
-            return self._sessao_ou_erro(sessao_id)
-
-    def marcar_enviada(self, sessao_id: int, worklog_id: str) -> Sessao:
-        """pendente (já confirmada) -> enviada."""
-        with self._lock, self._db:
-            s = self._sessao_ou_erro(sessao_id)
-            self._exigir(s, "pendente", acao="enviar")
-            if s.duracao_confirmada_seg is None:
-                raise TransicaoInvalida(f"Sessão {sessao_id} ainda não foi confirmada")
-            self._db.execute("UPDATE sessoes SET status='enviada', worklog_id=? WHERE id=?",
-                             (str(worklog_id), sessao_id))
-            return self._sessao_ou_erro(sessao_id)
-
-    def descartar_sessao(self, sessao_id: int) -> Sessao:
-        """aberta|pendente -> descartada (não vai ao Jira)."""
-        with self._lock, self._db:
-            s = self._sessao_ou_erro(sessao_id)
-            self._exigir(s, "aberta", "pendente", acao="descartar")
-            self._db.execute("UPDATE sessoes SET status='descartada' WHERE id=?", (sessao_id,))
             return self._sessao_ou_erro(sessao_id)
 
     # ---- consultas de sessões ---------------------------------------------------
@@ -419,8 +394,13 @@ class ChamadosStore:
             "SELECT * FROM sessoes WHERE chamado_id=? AND status='pendente' ORDER BY inicio, id",
             (chamado_id,))]
 
+    def sessoes_pendentes(self) -> list[Sessao]:
+        """Todas as sessões pendentes (de qualquer chamado): alvo do retry do envio ao Jira."""
+        return [_sessao(r) for r in self._all(
+            "SELECT * FROM sessoes WHERE status='pendente' ORDER BY id")]
+
     def sessoes_abertas(self) -> list[Sessao]:
-        """Todas as sessões abertas (entrada do loop de avisos/auto-pausa)."""
+        """Todas as sessões abertas (entrada do loop de pausa automática)."""
         return [_sessao(r) for r in self._all(
             "SELECT * FROM sessoes WHERE status='aberta' ORDER BY inicio, id")]
 

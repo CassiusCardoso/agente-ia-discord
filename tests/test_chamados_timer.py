@@ -11,8 +11,8 @@ def sp(d, h, m=0, mes=10):
 
 
 class S:
-    def __init__(self, inicio, corte, aviso_em=None):
-        self.inicio, self.corte, self.aviso_em = inicio, corte, aviso_em
+    def __init__(self, inicio, corte):
+        self.inicio, self.corte = inicio, corte
 
 
 def test_corte_antes_da_saida():
@@ -37,42 +37,33 @@ def test_sessao_atravessando_o_dia():
     assert timer.calcular_corte(sp(13, 23, 0), "17:00") == sp(14, 1)
 
 
-def test_continuar_adia_duas_horas():
-    assert timer.corte_apos_continuar(sp(13, 17, 5)) == sp(13, 19, 5)
-
-
 def test_duracao_segundos():
     assert timer.duracao_segundos(sp(13, 14, 55), sp(13, 17)) == 2 * 3600 + 5 * 60
     assert timer.duracao_segundos(sp(13, 17), sp(13, 14)) == 0
 
 
-def test_avisar_so_apos_corte_e_sem_aviso():
-    a = S(sp(13, 14), sp(13, 17))
-    b = S(sp(13, 14), sp(13, 17), aviso_em=sp(13, 17))
-    c = S(sp(13, 14), sp(13, 18))
-    assert timer.sessoes_para_avisar([a, b, c], sp(13, 17, 0)) == [a]
-    assert timer.sessoes_para_avisar([a], sp(13, 16, 59)) == []
-
-
-def test_auto_pausa_30min_apos_aviso_com_fim_no_corte():
-    s = S(sp(13, 14), sp(13, 17), aviso_em=sp(13, 17, 1))
-    assert timer.sessoes_para_auto_pausar([s], sp(13, 17, 30)) == []
-    assert timer.sessoes_para_auto_pausar([s], sp(13, 17, 31)) == [(s, sp(13, 17))]
-
-
-def test_auto_pausa_retroativa_bot_fora_do_ar():
-    # nunca avisada; bot volta no dia seguinte -> fim = corte, nao agora
+def test_vencidas_so_apos_corte_com_fim_no_corte():
     s = S(sp(13, 14), sp(13, 17))
-    assert timer.sessoes_para_auto_pausar([s], sp(14, 9, 0)) == [(s, sp(13, 17))]
-    # voltou 10min depois do corte: ainda deve avisar, nao pausar
-    assert timer.sessoes_para_auto_pausar([s], sp(13, 17, 10)) == []
-    assert timer.sessoes_para_avisar([s], sp(13, 17, 10)) == [s]
+    assert timer.sessoes_vencidas([s], sp(13, 16, 59)) == []
+    assert timer.sessoes_vencidas([s], sp(13, 17, 0)) == [(s, sp(13, 17))]
 
 
-def test_continuar_nao_pausa():
-    novo = timer.corte_apos_continuar(sp(13, 17, 10))
-    s = S(sp(13, 14), novo, aviso_em=None)
-    assert timer.sessoes_para_auto_pausar([s], sp(13, 19, 0)) == []
+def test_vencidas_retroativo_bot_fora_do_ar():
+    # bot volta no dia seguinte -> fim = corte, nunca agora
+    s = S(sp(13, 14), sp(13, 17))
+    assert timer.sessoes_vencidas([s], sp(14, 9, 0)) == [(s, sp(13, 17))]
+
+
+def test_vencidas_hora_extra_corte_inicio_mais_2h():
+    ini = sp(13, 18, 30)
+    s = S(ini, timer.calcular_corte(ini, "17:00"))
+    assert timer.sessoes_vencidas([s], sp(13, 20, 29)) == []
+    assert timer.sessoes_vencidas([s], sp(13, 21, 0)) == [(s, sp(13, 20, 30))]
+
+
+def test_vencidas_filtra_mistura():
+    a, b = S(sp(13, 14), sp(13, 17)), S(sp(13, 14), sp(13, 19))
+    assert timer.sessoes_vencidas([a, b], sp(13, 18)) == [(a, sp(13, 17))]
 
 
 def test_requer_datetime_aware():
