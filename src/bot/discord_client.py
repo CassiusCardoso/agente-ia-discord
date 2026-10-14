@@ -27,6 +27,12 @@ from src.core.cost_tracker import cost_tracker
 from src.bot.ui_components import create_acme_embed, ACMEView
 from src.bot.jira_views import register_jira_command, register_jira_components
 from src.bot.github_views import register_github_command
+from src.bot.chamados_views import (
+    is_chamado_thread,
+    register_chamados_commands,
+    register_chamados_components,
+    register_chamados_loop,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,10 +75,13 @@ class EnterpriseAIBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
         register_jira_command(self.tree)
         register_github_command(self.tree)
+        register_chamados_commands(self.tree)
 
     async def setup_hook(self):
         """Registra views/itens persistentes do menu Jira e sincroniza os slash commands."""
         register_jira_components(self)
+        register_chamados_components(self)
+        register_chamados_loop(self)
         self.add_view(ACMEView())
         # DISCORD_GUILD_ID (opcional): sync no servidor = instantâneo (dev/homologação).
         # Sem ela: sync global (produção; propaga para todos os servidores onde o bot está).
@@ -102,6 +111,10 @@ class EnterpriseAIBot(discord.Client):
     async def on_message(self, message: discord.Message):
         # Ignora mensagens de bots (inclusive o próprio bot) para evitar loops
         if message.author.bot:
+            return
+
+        # Tópicos de chamado são conversa entre pessoas: a LLM não participa
+        if isinstance(message.channel, discord.Thread) and is_chamado_thread(message.channel.id):
             return
 
         t_start = time.time()
