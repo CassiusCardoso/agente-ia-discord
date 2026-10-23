@@ -72,13 +72,25 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--limiar", type=float, default=None, help="avalia só este limiar")
     ap.add_argument("--k", type=int, default=3)
+    ap.add_argument("--golden", action="store_true",
+                    help="usa as perguntas do golden set da base ativa (RAG_BASE) em vez das listas fixas")
     args = ap.parse_args()
 
     from src.tools.policy_tools import get_policy_store
     store = get_policy_store()
 
-    dentro = [(p, *melhor_score(store, p, args.k)) for p in PERGUNTAS_DENTRO]
-    fora = [(p, *melhor_score(store, p, args.k)) for p in PERGUNTAS_FORA]
+    perguntas_dentro, perguntas_fora = PERGUNTAS_DENTRO, PERGUNTAS_FORA
+    if args.golden:
+        import json
+        from src.config import settings
+        with open(settings.rag_paths()["golden"], encoding="utf-8") as fh:
+            casos = json.load(fh)["casos"]
+        perguntas_dentro = [c["pergunta"] for c in casos if "fonte_esperada" in c]
+        perguntas_fora = [c["pergunta"] for c in casos if c.get("esperado") == "recusa"]
+        print(f"Golden set da base '{settings.rag_base}': {len(perguntas_dentro)} dentro, {len(perguntas_fora)} fora")
+
+    dentro = [(p, *melhor_score(store, p, args.k)) for p in perguntas_dentro]
+    fora = [(p, *melhor_score(store, p, args.k)) for p in perguntas_fora]
 
     for titulo, linhas in (("DENTRO do domínio", dentro), ("FORA do domínio", fora)):
         print(f"\n== {titulo} ==")
