@@ -26,6 +26,7 @@ def test_agent_has_no_jira_tool():
         pytest.skip("Requer GEMINI_API_KEY configurada para instanciar o modelo do agente")
 
     agent = create_agent()
+    # create_agent: o nó "tools" é um ToolNode com as tools registradas
     tool_names = list(agent.nodes["tools"].bound.tools_by_name)
     assert tool_names == ["consultar_politicas_internas"]
     assert not any("jira" in n.lower() for n in tool_names)

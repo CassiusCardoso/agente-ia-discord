@@ -80,7 +80,7 @@ def main():
                             tool_called = True
 
                 # Exibe o texto de resposta em streaming em tempo real
-                elif node == "agent" and hasattr(chunk, "content") and chunk.content:
+                elif node == "model" and hasattr(chunk, "content") and chunk.content:
                     if not printed_agent_header:
                         print("\nAgente > ", end="", flush=True)
                         printed_agent_header = True

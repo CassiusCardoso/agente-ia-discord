@@ -10,16 +10,19 @@ from typing import Dict, Any, Optional
 
 
 # Tabela de preços por milhão de tokens (USD)
-# Referência: Google Gemini Pricing (2026)
+# Referência: tabelas públicas dos provedores (2026). É estimativa; o valor faturado vem do provedor.
 MODEL_PRICING: Dict[str, Dict[str, float]] = {
-    "gemini-3.1-flash-lite": {
-        "input_per_million": 0.075,
-        "output_per_million": 0.30,
-    },
+    "gemini-3.1-flash-lite": {"input_per_million": 0.25, "output_per_million": 1.50},
+    "gemini-3.5-flash-lite": {"input_per_million": 0.30, "output_per_million": 2.50},
+    "gemini-3.5-flash": {"input_per_million": 1.50, "output_per_million": 9.00},
     "gemini-3.6-flash": {
         "input_per_million": 0.15,
         "output_per_million": 0.60,
     },
+    # O mesmo modelo custa diferente por provedor: Groq (com prefixo openai/) x Cerebras
+    "openai/gpt-oss-120b": {"input_per_million": 0.15, "output_per_million": 0.60},
+    "gpt-oss-120b": {"input_per_million": 0.35, "output_per_million": 0.75},
+    "claude-haiku-4-5": {"input_per_million": 1.00, "output_per_million": 5.00},
     "claude-3-5-sonnet-20241022": {
         "input_per_million": 3.00,
         "output_per_million": 15.00,
@@ -95,7 +98,7 @@ class CostTracker:
             f"• **Total de Tokens:** {summary['total_tokens']:,}\n"
             f"• **Custo Acumulado (USD):** `${summary['total_cost_usd']:.5f}`\n"
             f"• **Custo Acumulado (BRL):** `R$ {summary['total_cost_brl']:.4f}`\n\n"
-            f"*(Modelo padrão: Gemini 3.1 Flash Lite)*"
+            "*(Custo estimado a partir do modelo que de fato respondeu em cada chamada)*"
         )
 
     def reset(self):

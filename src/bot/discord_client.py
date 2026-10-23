@@ -15,13 +15,19 @@ import logging
 import os
 import re
 import time
+import uuid
 from typing import List, Optional
 import discord
 from discord import app_commands
 from src.config import settings
+from langgraph.checkpoint.memory import InMemorySaver
 from src.agent.graph import create_agent
-from src.core.llm_factory import format_message_content
-from src.core.security import security_guardrails
+from src.agent.memory import ThreadExpiry
+from src.agent.runtime import AgentTimeoutError, invoke_with_timeout
+from src.core.llm_factory import format_message_content, describe_chain
+from src.core.llm_telemetry import summarize_turn_usage
+from src.core.security import security_guardrails, filter_output, mask_secrets
+from src.core.rate_limiter import SlidingWindowRateLimiter
 from src.core.metrics import metrics_collector
 from src.core.cost_tracker import cost_tracker
 from src.bot.ui_components import create_acme_embed, ACMEView
@@ -35,6 +41,45 @@ from src.bot.chamados_views import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Limite de mensagens por usuário (Fase 4): protege o crédito contra abuso/laços de script.
+rate_limiter = SlidingWindowRateLimiter(
+    max_events=settings.rate_limit_messages,
+    window_s=settings.rate_limit_window_s,
+)
+
+
+def new_error_reference() -> str:
+    """Código curto (8 hex) que liga a mensagem genérica do usuário ao erro completo no log."""
+    return uuid.uuid4().hex[:8]
+
+
+def friendly_error_description(ref: str) -> str:
+    """Texto mostrado ao usuário num erro inesperado: nada da exceção original (pode ter URL de billing, chave...)."""
+    return (
+        "Não consegui processar sua solicitação agora. Tente novamente em instantes.\n"
+        f"Se o problema persistir, informe ao suporte o código `{ref}`."
+    )
+
+
+def log_operational_error(ref: str, exc: BaseException) -> None:
+    """Grava o erro completo no log (com segredos mascarados) sob o código de correlação."""
+    detalhe = mask_secrets(f"{type(exc).__name__}: {exc}")
+    logger.error("Erro operacional [ref=%s] %s", ref, detalhe)
+
+
+def apply_output_filter(text: str) -> str:
+    """Camada 4: mascara PII/segredos na resposta do agente antes de ir ao Discord.
+
+    Registra no log (sem o conteúdo sensível) e na métrica quando algo foi mascarado.
+    """
+    if not settings.output_filter_enabled:
+        return text
+    filtrado, flags = filter_output(text)
+    if flags:
+        logger.warning("Filtro de saída mascarou conteúdo na resposta do agente: %s", ",".join(flags))
+        metrics_collector.record_guardrail_event("output_masked")
+    return filtrado
 
 
 
@@ -71,7 +116,10 @@ def split_discord_response(text: str, max_chars: int = 1900) -> List[str]:
 class EnterpriseAIBot(discord.Client):
     def __init__(self, **options):
         super().__init__(**options)
-        self.agent = create_agent()
+        # Checkpointer explícito: o ThreadExpiry apaga as threads inativas (TTL) para conter a RAM
+        self.checkpointer = InMemorySaver()
+        self.agent = create_agent(checkpointer=self.checkpointer)
+        self.thread_expiry = ThreadExpiry(self.checkpointer, ttl_hours=settings.agent_thread_ttl_h)
         self.tree = app_commands.CommandTree(self)
         register_jira_command(self.tree)
         register_github_command(self.tree)
@@ -102,9 +150,7 @@ class EnterpriseAIBot(discord.Client):
         print("=" * 60)
         print(f"🤖 Bot conectado ao Discord com sucesso!")
         print(f"Nome do Bot: {self.user.name} (ID: {self.user.id})")
-        groq_status = f"Ativo ({settings.groq_model})" if settings.groq_api_key else "Inativo"
-        gemini_status = f"Ativo ({settings.default_model})" if settings.gemini_api_key else "Inativo"
-        print(f"🧠 Provedores: Groq={groq_status} | Gemini={gemini_status} | Fallback={settings.enable_llm_fallbacks}")
+        print(f"🧠 Cadeia de LLM: {describe_chain()} | Fallback={settings.enable_llm_fallbacks}")
         print("Aguardando mensagens e menções nos servidores...")
         print("=" * 60)
 
@@ -220,6 +266,24 @@ class EnterpriseAIBot(discord.Client):
             print("📈 Relatório de telemetria exibido no Discord via Embed.")
             return
 
+        # Limite de uso por usuário: fica DEPOIS de !ajuda/!custos/!metricas (não gastam LLM) e
+        # ANTES do agente (cada mensagem seguinte custa chamadas pagas). Bloqueada não vira métrica de LLM.
+        permitido, espera_s = rate_limiter.check(message.author.id)
+        if not permitido:
+            metrics_collector.record_guardrail_event("rate_limited")
+            segundos = max(1, int(espera_s + 0.999))
+            logger.warning("Rate limit atingido por usuario %s (espera %ds)", message.author.id, segundos)
+            embed_rl = create_acme_embed(
+                title="Calma, muitas mensagens",
+                description=(
+                    f"Você atingiu o limite de {settings.rate_limit_messages} mensagens a cada "
+                    f"{settings.rate_limit_window_s:.0f}s. Aguarde cerca de **{segundos}s** e tente de novo."
+                ),
+                color=0xF59E0B
+            )
+            await target_channel.send(embed=embed_rl)
+            return
+
         # 🛡️ Guardrails de Segurança (Anti-Prompt Injection, Sanitização e Mascaramento de PII)
         sec_result = security_guardrails.validate_and_sanitize(pergunta_limpa)
         if not sec_result.is_safe:
@@ -250,9 +314,14 @@ class EnterpriseAIBot(discord.Client):
         async with target_channel.typing():
             try:
                 # Invocação assíncrona do agente LangGraph
-                response = await self.agent.ainvoke(
+                # (com prazo máximo: se o provedor travar, o "digitando..." não dura para sempre)
+                self.thread_expiry.touch(session_id)
+                self.thread_expiry.maybe_sweep()
+                response = await invoke_with_timeout(
+                    self.agent,
                     {"messages": [("user", prompt_para_agente)]},
-                    config=config
+                    config,
+                    settings.agent_timeout_s,
                 )
                 t_agent_end = time.time()
                 inference_time = t_agent_end - t_agent_start
@@ -260,23 +329,30 @@ class EnterpriseAIBot(discord.Client):
                 
                 # Rastreamento de tokens, custos e métricas
                 last_msg = response["messages"][-1]
-                usage = getattr(last_msg, "usage_metadata", None) or {}
-                prompt_tokens = usage.get("input_tokens", 0) or usage.get("prompt_token_count", 0)
-                out_tokens = usage.get("output_tokens", 0) or usage.get("candidates_token_count", 0)
-                
+                # Soma TODAS as chamadas ao LLM do turno (ReAct pode chamar o modelo mais de uma vez)
+                turn = summarize_turn_usage(response["messages"])
+                prompt_tokens = turn["input_tokens"]
+                out_tokens = turn["output_tokens"]
+
                 if prompt_tokens or out_tokens:
-                    cost_info = cost_tracker.track_usage(prompt_tokens, out_tokens, model_name=settings.default_model)
-                    print(f"📊 [FinOps: {cost_info['total_tokens']} tokens ({prompt_tokens} in / {out_tokens} out) | Custo req: ${cost_info['request_cost_usd']:.5f} (~R$ {cost_info['request_cost_brl']:.4f})]")
+                    # Custo por modelo que realmente respondeu (cada um com o seu preço)
+                    cost_usd = cost_brl = 0.0
+                    for model_used, u in turn["by_model"].items():
+                        info = cost_tracker.track_usage(u["input_tokens"], u["output_tokens"], model_name=model_used)
+                        cost_usd += info["request_cost_usd"]
+                        cost_brl += info["request_cost_brl"]
+                    modelos = ", ".join(turn["models"]) or "desconhecido"
+                    print(f"📊 [FinOps: {prompt_tokens + out_tokens} tokens ({prompt_tokens} in / {out_tokens} out) em {turn['llm_calls']} chamada(s) | Modelo: {modelos} | Custo req: ${cost_usd:.5f} (~R$ {cost_brl:.4f})]")
 
                 metrics_collector.record_message(
                     latency_ms=latency_ms,
-                    provider=settings.llm_provider,
+                    provider=turn["provider"] or settings.llm_provider,
                     prompt_tokens=prompt_tokens,
                     completion_tokens=out_tokens,
                     success=True
                 )
 
-                texto_resposta = format_message_content(last_msg.content)
+                texto_resposta = apply_output_filter(format_message_content(last_msg.content))
                 partes = split_discord_response(texto_resposta, max_chars=3800)
 
                 for i, parte in enumerate(partes):
@@ -291,17 +367,37 @@ class EnterpriseAIBot(discord.Client):
                 t_total = time.time() - t_start
                 print(f"✅ Resposta enviada com sucesso no Discord via Embed! [Inferência: {inference_time:.2f}s | Total: {t_total:.2f}s]")
 
+            except AgentTimeoutError:
+                metrics_collector.record_message(
+                    latency_ms=(time.time() - t_start) * 1000,
+                    provider=settings.llm_provider,
+                    success=False
+                )
+                print(f"⏱️ Timeout do agente (> {settings.agent_timeout_s:.0f}s) na sessão {session_id}")
+                # A execução cancelada pode ter deixado uma tool call sem resposta no estado:
+                # descarta a memória desta thread para a próxima mensagem não quebrar no provedor.
+                self.thread_expiry.forget(session_id)
+                embed_timeout = create_acme_embed(
+                    title="Demorei demais",
+                    description="Não consegui responder a tempo. Tente novamente em instantes; "
+                                "se o problema persistir, reformule a pergunta.",
+                    color=0xDC2626
+                )
+                await target_channel.send(embed=embed_timeout)
+
             except Exception as e:
                 metrics_collector.record_message(
                     latency_ms=(time.time() - t_start) * 1000,
                     provider=settings.llm_provider,
                     success=False
                 )
-                erro_msg = f"❌ Ocorreu um erro ao processar sua solicitação: {str(e)}"
-                print(f"❌ Erro ao enviar resposta: {e}")
+                # Nunca exibir str(e) ao usuário: o detalhe vai só para o log, ligado ao código de referência
+                ref = new_error_reference()
+                log_operational_error(ref, e)
+                print(f"❌ Erro operacional [ref={ref}]: {mask_secrets(str(e))}")
                 embed_err = create_acme_embed(
                     title="Erro Operacional",
-                    description=erro_msg,
+                    description=friendly_error_description(ref),
                     color=0xDC2626
                 )
                 await target_channel.send(embed=embed_err)

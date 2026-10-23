@@ -3,12 +3,15 @@
 Conceito-Chave para a Certificação Oracle e Observabilidade em IA Generativa:
 - Observabilidade & Telemetria:
   Monitoramento contínuo de latência (p95, média, min, max), consumo de tokens,
-  distribuição de tráfego entre provedores LLM (Groq vs Gemini) e confiabilidade operacional (Tool Success Rate).
+  distribuição de tráfego entre provedores LLM (Gemini, Groq, Cerebras, Anthropic) e confiabilidade operacional (Tool Success Rate).
 """
 
 import time
 import threading
 from typing import Dict, Any, List, Optional
+
+# Provedores sempre exibidos (mesmo com zero requisições)
+KNOWN_PROVIDERS = ("gemini", "groq", "cerebras", "anthropic")
 
 
 class MetricsCollector:
@@ -20,6 +23,16 @@ class MetricsCollector:
     def __init__(self):
         self._lock = threading.Lock()
         self.reset()
+
+    @staticmethod
+    def _empty_provider() -> Dict[str, Any]:
+        return {
+            "requests": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "total_tokens": 0,
+            "total_latency_ms": 0.0,
+        }
 
     def reset(self) -> None:
         """Reinicia todos os contadores e coletores de dados."""
@@ -33,27 +46,22 @@ class MetricsCollector:
             
             # Métricas por provedor (Groq, Gemini, etc.)
             self.providers: Dict[str, Dict[str, Any]] = {
-                "groq": {
-                    "requests": 0,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "total_tokens": 0,
-                    "total_latency_ms": 0.0,
-                },
-                "gemini": {
-                    "requests": 0,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "total_tokens": 0,
-                    "total_latency_ms": 0.0,
-                },
+                name: self._empty_provider() for name in KNOWN_PROVIDERS
             }
-            
+
             # Métricas de execução de ferramentas (Tools)
             self.total_tool_calls: int = 0
             self.successful_tool_calls: int = 0
             self.failed_tool_calls: int = 0
             self.tools_breakdown: Dict[str, Dict[str, Any]] = {}
+
+            # Eventos de guardrail (Fase 4): ex. output_masked, rate_limited
+            self.guardrail_events: Dict[str, int] = {}
+
+    def record_guardrail_event(self, name: str, count: int = 1) -> None:
+        """Conta um evento de guardrail (resposta mascarada, usuário limitado...)."""
+        with self._lock:
+            self.guardrail_events[name] = self.guardrail_events.get(name, 0) + count
 
     def _normalize_provider(self, provider: Optional[str]) -> str:
         """Normaliza o nome do provedor LLM."""
@@ -64,6 +72,8 @@ class MetricsCollector:
             return "groq"
         if "gemini" in p or "google" in p:
             return "gemini"
+        if "cerebras" in p:
+            return "cerebras"
         if "claude" in p or "anthropic" in p:
             return "anthropic"
         return p
@@ -87,13 +97,7 @@ class MetricsCollector:
 
             norm_provider = self._normalize_provider(provider)
             if norm_provider not in self.providers:
-                self.providers[norm_provider] = {
-                    "requests": 0,
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "total_tokens": 0,
-                    "total_latency_ms": 0.0,
-                }
+                self.providers[norm_provider] = self._empty_provider()
 
             prov_data = self.providers[norm_provider]
             prov_data["requests"] += 1
@@ -231,7 +235,7 @@ class MetricsCollector:
 
             groq_reqs = providers_stats.get("groq", {}).get("requests", 0)
             gemini_reqs = providers_stats.get("gemini", {}).get("requests", 0)
-            total_llm_reqs = groq_reqs + gemini_reqs
+            total_llm_reqs = sum(p["requests"] for p in providers_stats.values())
 
             groq_share_pct = (
                 round((groq_reqs / total_llm_reqs) * 100, 2)
@@ -254,11 +258,14 @@ class MetricsCollector:
                 "latency": latency_stats,
                 "tools": tools_stats,
                 "providers": providers_stats,
+                "guardrails": dict(self.guardrail_events),
                 "provider_distribution": {
                     "groq_requests": groq_reqs,
                     "gemini_requests": gemini_reqs,
                     "groq_share_percent": groq_share_pct,
                     "gemini_share_percent": gemini_share_pct,
+                    "cerebras_requests": providers_stats.get("cerebras", {}).get("requests", 0),
+                    "anthropic_requests": providers_stats.get("anthropic", {}).get("requests", 0),
                 },
             }
 
