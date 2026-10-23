@@ -9,3 +9,4 @@ __pycache__/
 chroma_db/
 tests/
 .pytest_cache/
+chroma_db_demo/

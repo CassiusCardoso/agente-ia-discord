@@ -41,13 +41,14 @@ async def github_background_tasks():
 
 
 def setup_knowledge_base():
-    """Garante que as políticas e documentos da ACME estejam indexados no banco vetorial."""
-    curated_dir = os.path.join("data", "curated_knowledge")
+    """Garante que os documentos da base ativa (RAG_BASE) estejam indexados no banco vetorial."""
+    curated_dir = settings.rag_paths()["knowledge_dir"]
+    print(f"Base de conhecimento ativa: RAG_BASE={settings.rag_base} ({curated_dir})")
     store = PolicyVectorStore()
     if os.path.isdir(curated_dir):
         count = store.ingest_directory(curated_dir)
         print(f"Base de conhecimento curada indexada: {count} novos fragmentos adicionados ao ChromaDB.")
-    else:
+    elif settings.rag_base == "real":
         policy_file = os.path.join("data", "raw_policies", "politica_trabalho_remoto.md")
         if os.path.exists(policy_file):
             count = store.ingest_file(policy_file)

@@ -14,6 +14,7 @@ from typing import List, Tuple, Set, Optional
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from src.config import settings
 from src.rag.embeddings import get_embedding_model
 from src.rag.chunking import split_document
 
@@ -29,9 +30,11 @@ def extract_category_from_markdown(content: str, default_category: str = "Polít
 
 
 class PolicyVectorStore:
-    def __init__(self, persist_directory: str = "./chroma_db", collection_name: str = "company_policies"):
-        self.persist_directory = persist_directory
-        self.collection_name = collection_name
+    def __init__(self, persist_directory: Optional[str] = None, collection_name: Optional[str] = None):
+        # Sem argumentos, usa a base ativa (RAG_BASE): demo (padrão) ou real.
+        paths = settings.rag_paths()
+        self.persist_directory = persist_directory or paths["persist_directory"]
+        self.collection_name = collection_name or paths["collection_name"]
         self.embeddings = get_embedding_model()
         self._store = None
 

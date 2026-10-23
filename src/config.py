@@ -1,6 +1,6 @@
 import os
 from typing import List, Optional
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Provedores elegíveis à derivação automática da cadeia (anthropic fica de fora de propósito)
@@ -84,6 +84,34 @@ class Settings(BaseSettings):
     # descartado e a ferramenta responde "nenhum documento relevante". Calibrada com
     # scripts/calibrar_rag.py (ver docs/arquitetura_llm/fase3_rag.md).
     rag_min_relevance: float = Field(default=0.50, ge=0.0, le=1.0, alias="RAG_MIN_RELEVANCE")
+
+    # Base de conhecimento do RAG: "demo" (fictícia, padrão) ou "real" (documentos da empresa).
+    # Cada uma tem diretório de documentos, diretório Chroma e coleção próprios: nunca se misturam.
+    rag_base: str = Field(default="demo", alias="RAG_BASE", description="demo | real")
+
+    @field_validator("rag_base", mode="before")
+    @classmethod
+    def _normaliza_rag_base(cls, v):
+        v = (v or "demo").strip().lower() if isinstance(v, str) else "demo"
+        if v not in ("demo", "real"):
+            raise ValueError("RAG_BASE deve ser 'demo' ou 'real'")
+        return v
+
+    def rag_paths(self) -> dict:
+        """Caminhos da base ativa: documentos, diretório Chroma, coleção e golden set."""
+        if self.rag_base == "real":
+            return {
+                "knowledge_dir": os.path.join("data", "curated_knowledge"),
+                "persist_directory": "./chroma_db",
+                "collection_name": "company_policies",
+                "golden": os.path.join("eval", "golden_set.json"),
+            }
+        return {
+            "knowledge_dir": os.path.join("data", "demo_knowledge"),
+            "persist_directory": "./chroma_db_demo",
+            "collection_name": "company_policies_demo",
+            "golden": os.path.join("eval", "golden_set_demo.json"),
+        }
 
     @staticmethod
     def _has_key(value: Optional[str]) -> bool:

@@ -38,6 +38,17 @@ Projeto prático para construção de um agente inteligente multimodal e multife
    # Edite o .env inserindo sua GEMINI_API_KEY
    ```
 
+## 📚 Base de conhecimento (`RAG_BASE`)
+
+O assistente consulta uma de duas bases, escolhida pela variável `RAG_BASE`. Cada uma tem documentos, índice Chroma e coleção próprios, e nunca se misturam:
+
+| `RAG_BASE` | Documentos | Índice Chroma | Golden set |
+|---|---|---|---|
+| `demo` (**padrão**) | `data/demo_knowledge/` (consultoria fictícia "Vértice Tecnologia") | `chroma_db_demo/` (coleção `company_policies_demo`) | `eval/golden_set_demo.json` |
+| `real` | `data/curated_knowledge/` | `chroma_db/` (coleção `company_policies`) | `eval/golden_set.json` |
+
+A base real só é usada com `RAG_BASE=real` explícito. Para indexar a base ativa: `python scripts/ingerir_base.py` (o bot também indexa no startup). Avaliação sem custo: `python scripts/eval_agent.py --modo recuperacao`.
+
 ## 🐙 GitHub Tracker (dashboard ao vivo + `/github`)
 
 O comando `/github` (ou o botão "🐙 GitHub" do menu) responde, só para quem o abriu, com o resumo das últimas 24h e um link assinado (com expiração) para o dashboard em `/github`. Os eventos chegam por um **GitHub App** e são gravados em SQLite.

@@ -37,8 +37,11 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-GOLDEN_PATH = ROOT / "eval" / "golden_set.json"
-KNOWLEDGE_DIR = ROOT / "data" / "curated_knowledge"
+from src.config import settings as _settings
+
+# Golden set e documentos seguem a base ativa (RAG_BASE): demo (padrão) ou real.
+GOLDEN_PATH = ROOT / _settings.rag_paths()["golden"]
+KNOWLEDGE_DIR = ROOT / _settings.rag_paths()["knowledge_dir"]
 REPORTS_DIR = ROOT / "eval" / "reports"
 
 # Estimativa grosseira por pergunta para o aviso de custo (2 chamadas ao modelo:

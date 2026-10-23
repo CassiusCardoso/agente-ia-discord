@@ -29,3 +29,6 @@ logs/
 
 # Relatorios de avaliacao gerados (eval/reports/.gitkeep continua versionado)
 eval/reports/*.md
+
+# Índice da base fictícia (regenerado por scripts/ingerir_base.py ou no startup)
+chroma_db_demo/
