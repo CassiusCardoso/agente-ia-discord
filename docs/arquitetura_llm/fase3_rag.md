@@ -141,3 +141,7 @@ Diagnóstico (eval em modo agente na base fictícia, 50%): o trecho com a respos
 - **Chunking único** (`src/rag/chunking.py`): um trecho por seção `##`, prefixado com `Documento: <título> | Seção: <seção>`; seção acima de 1000 caracteres é subdividida (prefixo repetido); cabeçalho `##` gigante vira rótulo curto e o texto original vai para o corpo.
 - **`RAG_TOP_K` = 5** e **nota mínima por base** (`rag_paths()["min_relevance"]`: demo 0.30, real 0.40). `RAG_MIN_RELEVANCE` no ambiente, se definida, vale para qualquer base. O novo modelo dá notas de cosseno mais baixas que o antigo, por isso os limiares caíram; recalibrar com `python scripts/calibrar_rag.py --golden` ao trocar de modelo ou de base.
 - **Eval** (`scripts/eval_agent.py`): hit@k/MRR por documento e por trecho (`trecho_contem`, padrão `deve_conter`) pelo mesmo caminho da produção (`buscar_relevantes`, com k e filtro). No modo agente, o relatório registra a consulta enviada à tool e se os termos esperados estavam na saída dela (separa falha de recuperação de falha do modelo).
+
+## Nome da empresa e escopo por base
+
+`rag_paths()` traz `company_name` e `scope` por `RAG_BASE` (demo: Vértice Tecnologia; real: ACME Consultoria). O prompt do sistema é um template (`build_system_prompt`) e a descrição da tool é gerada por `build_tool_description`. O prompt também recusa perguntas fora do escopo da empresa, exige chamar a tool antes de dizer "não consta" e permite uma segunda busca reformulada.

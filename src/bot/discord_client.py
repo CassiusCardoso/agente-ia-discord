@@ -181,7 +181,7 @@ class EnterpriseAIBot(discord.Client):
             embed = create_acme_embed(
                 title="Central de Atendimento",
                 description=(
-                    "Olá! Sou o Assistente Virtual da **ACME Consultoria**.\n\n"
+                    "Olá! Sou o Assistente Virtual da **" + settings.company_name() + "**.\n\n"
                     "Estou à disposição para responder sobre políticas internas, benefícios, plano de carreira, rituais Scrum. Para sprint e backlog do Jira, use `/jira`.\n\n"
                     "👉 **Utilize os botões abaixo** para consultas rápidas ou faça sua pergunta diretamente!"
                 )
@@ -219,7 +219,7 @@ class EnterpriseAIBot(discord.Client):
             embed = create_acme_embed(
                 title="Menu de Ajuda & Autoatendimento",
                 description=(
-                    "Bem-vindo à Central de Autoatendimento da **ACME Consultoria**!\n\n"
+                    "Bem-vindo à Central de Autoatendimento da **" + settings.company_name() + "**!\n\n"
                     "**Atalhos Rápidos:**\n"
                     "Clique nos botões abaixo para obter dados instantâneos sobre Benefícios, Carreira, Scrum e Jira.\n\n"
                     "**Comandos Administrativos:**\n"
@@ -296,7 +296,7 @@ class EnterpriseAIBot(discord.Client):
             embed = create_acme_embed(
                 title="Aviso de Segurança Corporativa",
                 description=(
-                    "Sua solicitação foi bloqueada pelas políticas de segurança institucionais da ACME Consultoria "
+                    "Sua solicitação foi bloqueada pelas políticas de segurança institucionais da " + settings.company_name() + " "
                     "(tentativa de injeção de instruções ou violação de integridade)."
                 ),
                 color=0xDC2626  # Vermelho Alerta
