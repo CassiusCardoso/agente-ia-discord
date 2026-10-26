@@ -13,9 +13,8 @@ import logging
 from typing import List, Tuple, Set, Optional
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 from src.config import settings
-from src.rag.embeddings import get_embedding_model
+from src.rag.embeddings import EMBEDDING_MODEL_NAME, get_embedding_model
 from src.rag.chunking import split_document
 
 logger = logging.getLogger(__name__)
@@ -38,15 +37,39 @@ class PolicyVectorStore:
         self.embeddings = get_embedding_model()
         self._store = None
 
+    def _abrir_colecao(self) -> Chroma:
+        return Chroma(
+            collection_name=self.collection_name,
+            embedding_function=self.embeddings,
+            persist_directory=self.persist_directory,
+            collection_metadata={"embedding_model": EMBEDDING_MODEL_NAME},
+        )
+
     @property
     def store(self) -> Chroma:
         if self._store is None:
-            self._store = Chroma(
-                collection_name=self.collection_name,
-                embedding_function=self.embeddings,
-                persist_directory=self.persist_directory
-            )
+            self._store = self._abrir_colecao()
+            self._garantir_modelo_de_embeddings()
         return self._store
+
+    def _garantir_modelo_de_embeddings(self) -> None:
+        """Vetores de modelos diferentes não são comparáveis: se a coleção foi criada com outro
+        modelo (ou sem registro), ela é apagada e recriada vazia; o próximo ingest_directory
+        reindexa tudo a partir dos documentos. Evita buscas silenciosamente erradas no
+        chroma_db versionado e no Railway depois de trocar o modelo."""
+        colecao = self._store._collection
+        modelo = (colecao.metadata or {}).get("embedding_model")
+        if modelo == EMBEDDING_MODEL_NAME:
+            return
+        if colecao.count() == 0:
+            colecao.modify(metadata={"embedding_model": EMBEDDING_MODEL_NAME})
+            return
+        logger.warning(
+            "Coleção '%s' foi indexada com o modelo %r e o atual é %r: apagando para reindexar.",
+            self.collection_name, modelo, EMBEDDING_MODEL_NAME,
+        )
+        self._store.delete_collection()
+        self._store = self._abrir_colecao()
 
     def add_documents(self, documents: List[Document], ids: Optional[List[str]] = None) -> List[str]:
         """Adiciona fragmentos de documentos ao banco vetorial."""
@@ -71,7 +94,10 @@ class PolicyVectorStore:
             content = f.read()
 
         filename = os.path.basename(file_path)
-        docs = split_document(content, source_name=filename)
+        docs = split_document(
+            content, source_name=filename,
+            category=extract_category_from_markdown(content),
+        )
         self.add_documents(docs)
         return len(docs)
 
@@ -83,7 +109,7 @@ class PolicyVectorStore:
     ) -> int:
         """
         Percorre recursivamente um diretório, lê todos os arquivos Markdown (.md),
-        fatia com RecursiveCharacterTextSplitter (chunk_size=500, overlap=50)
+        fatia por seção `##` (src/rag/chunking.py)
         preservando metadados de fonte original ('source') e categoria, e adiciona ao ChromaDB.
         
         Possui controle de duplicação para evitar reindexação desnecessária.
@@ -92,13 +118,6 @@ class PolicyVectorStore:
         """
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Diretório não encontrado: {dir_path}")
-
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=500,
-            chunk_overlap=50,
-            separators=["\n\n", "\n", ". ", " ", ""],
-            length_function=len
-        )
 
         # Mecanismo de controle de duplicidade: checar fontes já indexadas
         existing_data = self.store.get(include=["metadatas"])
@@ -137,21 +156,12 @@ class PolicyVectorStore:
                 content = f.read()
 
             category = extract_category_from_markdown(content, default_category="Políticas Corporativas ACME")
-            raw_chunks = splitter.split_text(content)
+            docs = split_document(content, source_name=filename, category=category)
+            raw_chunks = docs
 
-            for i, chunk in enumerate(raw_chunks):
-                doc_id = f"{filename}_chunk_{i}"
-                doc = Document(
-                    page_content=chunk,
-                    metadata={
-                        "source": filename,
-                        "category": category,
-                        "chunk_index": i,
-                        "total_chunks": len(raw_chunks)
-                    }
-                )
+            for doc in docs:
                 documents_to_add.append(doc)
-                chunk_ids.append(doc_id)
+                chunk_ids.append(f"{filename}_chunk_{doc.metadata['chunk_index']}")
 
             total_new_chunks += len(raw_chunks)
             logger.info(f"Preparados {len(raw_chunks)} fragmentos para '{filename}' (Categoria: {category}).")
