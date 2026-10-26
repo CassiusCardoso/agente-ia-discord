@@ -154,5 +154,6 @@ Diagnóstico (eval em modo agente na base fictícia, 50%): o trecho com a respos
 - **Local continua disponível** com `EMBEDDING_PROVIDER=local` (`requirements-dev.txt`), e é o que os testes usam (`tests/conftest.py`): os testes nunca chamam a API.
 - **Troca de modelo:** o nome gravado na coleção passa a ser `gemini-embedding-2@768`; índices antigos são apagados e reindexados no startup.
 - **Trava da base real:** com Gemini, `PolicyVectorStore` recusa abrir o índice real (`chroma_db/`, `company_policies`) e `ingest_*` recusa ler `data/curated_knowledge/`, `data/raw_policies/` e `base-docs-empresa/` sem `RAG_REAL_AUTORIZADO=true` (`BaseRealNaoAutorizada`). O startup segue sem RAG e a tool devolve `MSG_RAG_INDISPONIVEL`.
+- **Limiar por base e provedor** (`rag_paths()["min_relevance"]`): demo com Gemini **0,72**. No golden set demo, a menor nota de pergunta dentro da base é 0,744 e a maior fora é 0,696 (separação completa; 0,72 é o ponto médio). Com 0,72, a busca traz o trecho certo em 1º lugar nas 12 perguntas (hit@5 e MRR 1,0) e não aceita nenhuma das 3 perguntas fora da base. A margem é pequena (0,05) e o golden set tem só 17 casos. Demo local continua 0,30.
 - **Limiar da base real:** o 0,40 foi calibrado com o modelo local e precisa ser recalibrado com o Gemini depois da autorização.
 

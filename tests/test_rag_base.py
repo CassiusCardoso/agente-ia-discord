@@ -77,10 +77,10 @@ def test_nota_minima_padrao_por_base_e_override_por_env(monkeypatch):
     demo = Settings(_env_file=None)
     monkeypatch.setenv("RAG_BASE", "real")
     real = Settings(_env_file=None)
-    assert demo.min_relevance() == demo.rag_paths()["min_relevance"]
+    assert demo.min_relevance() == demo.rag_paths()["min_relevance"]["local"]
     assert demo.min_relevance() != real.min_relevance()
-    assert real.min_relevance() == real.rag_paths()["min_relevance"]
+    assert real.min_relevance() == real.rag_paths()["min_relevance"]["local"]
     monkeypatch.setenv("RAG_MIN_RELEVANCE", "0.42")
     assert Settings(_env_file=None).min_relevance() == 0.42
     monkeypatch.setenv("RAG_MIN_RELEVANCE", "")
-    assert Settings(_env_file=None).min_relevance() == real.rag_paths()["min_relevance"]
+    assert Settings(_env_file=None).min_relevance() == real.rag_paths()["min_relevance"]["local"]

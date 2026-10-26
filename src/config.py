@@ -137,7 +137,9 @@ class Settings(BaseSettings):
                 "persist_directory": "./chroma_db",
                 "collection_name": "company_policies",
                 "golden": os.path.join("eval", "golden_set.json"),
-                "min_relevance": 0.40,
+                # Por provedor de embeddings (as escalas de cosseno são diferentes). O 0,40 foi
+            # calibrado com o modelo local; o do Gemini só pode ser medido após a autorização.
+            "min_relevance": {"gemini": 0.40, "local": 0.40},
                 "company_name": "ACME Consultoria",
                 "scope": (
                     "trabalho remoto/híbrido, férias, benefícios, equipamentos, suporte de TI, "
@@ -149,7 +151,8 @@ class Settings(BaseSettings):
             "persist_directory": "./chroma_db_demo",
             "collection_name": "company_policies_demo",
             "golden": os.path.join("eval", "golden_set_demo.json"),
-            "min_relevance": 0.30,
+            # Gemini: menor nota dentro da base 0,744, maior fora 0,696 (golden set demo) -> ponto médio.
+            "min_relevance": {"gemini": 0.72, "local": 0.30},
             "company_name": "Vértice Tecnologia",
             "scope": (
                 "ausências e licenças, benefícios e auxílios, código de conduta, férias, "
@@ -166,10 +169,11 @@ class Settings(BaseSettings):
         return self.rag_paths()["scope"]
 
     def min_relevance(self) -> float:
-        """Nota mínima efetiva: RAG_MIN_RELEVANCE se definida, senão o padrão da base ativa."""
+        """Nota mínima efetiva: RAG_MIN_RELEVANCE se definida, senão o padrão da base ativa
+        para o provedor de embeddings em uso."""
         if self.rag_min_relevance is not None:
             return self.rag_min_relevance
-        return self.rag_paths()["min_relevance"]
+        return self.rag_paths()["min_relevance"][self.embedding_provider]
 
     @staticmethod
     def _has_key(value: Optional[str]) -> bool:

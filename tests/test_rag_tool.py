@@ -1,5 +1,6 @@
 """Testes da ferramenta RAG (Fase 3): singleton, nota mínima, delimitação e prompt. Sem rede."""
 
+import os
 import pytest
 from langchain_core.documents import Document
 
@@ -140,9 +141,15 @@ def test_prompt_tem_regra_dado_nao_instrucao():
 
 
 @pytest.mark.rag_real
-def test_indice_real_dentro_e_fora_do_dominio(monkeypatch):
-    """Usa o índice real (local, sem rede). Exclua com: -m 'not rag_real'."""
-    monkeypatch.setattr(policy_tools, "_store", None)
+def test_indice_real_dentro_e_fora_do_dominio(monkeypatch, tmp_path):
+    """Indexa a base demo num diretório temporário (embeddings locais, sem rede) em vez de abrir
+    o chroma_db_demo/ do projeto, que pode estar indexado com outro provedor (seria apagado).
+    Exclua com: -m 'not rag_real'."""
+    from src.rag.vector_store import PolicyVectorStore
+
+    store = PolicyVectorStore(persist_directory=str(tmp_path / "chroma"), collection_name="teste_demo")
+    store.ingest_directory(os.path.join("data", "demo_knowledge"))
+    monkeypatch.setattr(policy_tools, "_store", store)
     dentro = consultar_politicas_internas.invoke({"query": "Como funciona o banco de horas?"})
     fora = consultar_politicas_internas.invoke({"query": "Qual a capital da França?"})
     assert dentro.startswith(TAG_ABERTURA)
