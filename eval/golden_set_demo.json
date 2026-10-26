@@ -1,6 +1,6 @@
 {
   "versao": 1,
-  "descricao": "Conjunto de avaliação da base FICTÍCIA (Vértice Tecnologia), em data/demo_knowledge/. deve_conter: termos/fatos que a resposta correta precisa ter (comparação sem acento e sem diferença de caixa).",
+  "descricao": "Conjunto de avaliação da base FICTÍCIA (Vértice Tecnologia), em data/demo_knowledge/. deve_conter: termos/fatos que a resposta correta precisa ter (comparação sem acento e sem diferença de caixa). trecho_contem (opcional): termos que um único trecho recuperado precisa ter para contar como acerto por trecho; se ausente, usa deve_conter.",
   "casos": [
     {"id": "ferias-antecedencia", "categoria": "ferias", "pergunta": "Com quanta antecedência preciso pedir minhas férias e onde faço o pedido?", "fonte_esperada": "vertice_ferias.md", "deve_conter": ["45 dias", "Vértice Pessoas"]},
     {"id": "ferias-fracionamento", "categoria": "ferias", "pergunta": "Posso dividir as férias em períodos? Quantos e de quantos dias?", "fonte_esperada": "vertice_ferias.md", "deve_conter": ["3 períodos", "14 dias"]},

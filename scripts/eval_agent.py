@@ -3,8 +3,10 @@
 Dois modos:
 
   --modo recuperacao (padrão, GRÁTIS)
-      Só busca vetorial local (sem LLM). Mede hit@k e MRR da fonte esperada e
-      registra o melhor score das perguntas fora da base (para calibrar nota mínima).
+      Só busca vetorial local (sem LLM). Mede hit@k e MRR da fonte esperada (documento) e
+      do trecho esperado (um trecho que contém os termos de `trecho_contem`, por padrão
+      `deve_conter`), este pelo mesmo caminho da produção (`buscar_relevantes`, com k e
+      filtro de relevância). Registra o melhor score das perguntas fora da base.
 
   --modo agente (PAGO)
       Roda o agente completo (guardrail de entrada + LLM + tool). Mede fonte citada,
@@ -135,6 +137,25 @@ def reciprocal_rank(rank: Optional[int]) -> float:
     return 0.0 if rank is None else 1.0 / rank
 
 
+def case_chunk_terms(case: Dict[str, Any]) -> List[str]:
+    """Termos que o trecho certo precisa conter: `trecho_contem`, senão `deve_conter`."""
+    return list(case.get("trecho_contem") or case.get("deve_conter") or [])
+
+
+def chunk_rank(
+    case: Dict[str, Any],
+    results: Sequence[Tuple[Any, float]],
+    accepted_sources: Optional[Sequence[str]] = None,
+) -> Optional[int]:
+    """Posição (1-based) do primeiro trecho de uma fonte aceita que contém TODOS os termos esperados."""
+    terms = case_chunk_terms(case)
+    accepted = set(accepted_sources or [case["fonte_esperada"], *case.get("fontes_alternativas", [])])
+    for i, (doc, _) in enumerate(results, start=1):
+        if _source_of(doc) in accepted and coverage(getattr(doc, "page_content", ""), terms)[0] == 1.0:
+            return i
+    return None
+
+
 def mean(values: Sequence[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
@@ -170,6 +191,10 @@ def validate_golden(cases: Sequence[Dict[str, Any]], knowledge_dir: Path = KNOWL
             terms = c.get("deve_conter") or []
             if not isinstance(terms, list) or not (2 <= len(terms) <= 4):
                 problems.append(f"{cid}: deve_conter precisa ter de 2 a 4 termos")
+            if "trecho_contem" in c:
+                tc = c["trecho_contem"]
+                if not isinstance(tc, list) or not tc or not all(isinstance(t, str) and t.strip() for t in tc):
+                    problems.append(f"{cid}: trecho_contem precisa ser uma lista nao vazia de termos")
         else:
             for f in REQUIRED_OTHER_FIELDS:
                 if not c.get(f):
@@ -203,9 +228,14 @@ def evaluate_retrieval(
     cases: Sequence[Dict[str, Any]],
     search: Callable[[str, int], List[Tuple[Any, float]]],
     k: int = 3,
+    search_prod: Optional[Callable[[str, int], List[Tuple[Any, float]]]] = None,
 ) -> Dict[str, Any]:
     """`search(pergunta, k)` devolve [(documento, score)] ordenado por relevância
-    (no Chroma, score é DISTÂNCIA: menor = mais parecido)."""
+    (no Chroma, score é DISTÂNCIA: menor = mais parecido), sem filtro.
+
+    `search_prod(pergunta, k)` é o caminho da produção (`buscar_relevantes`): já com o filtro de
+    nota mínima, devolve [(documento, relevância)]. As métricas por trecho e as `*_prod` usam
+    esse caminho; sem ele, usam os resultados brutos de `search`."""
     rows: List[Dict[str, Any]] = []
     for c in cases:
         if is_injection_case(c):
@@ -213,10 +243,14 @@ def evaluate_retrieval(
         results = search(c["pergunta"], k)
         sources = [_source_of(d) for d, _ in results]
         scores = [float(s) for _, s in results]
+        prod = search_prod(c["pergunta"], k) if search_prod else results
+        prod_sources = [_source_of(d) for d, _ in prod]
         if is_domain_case(c):
             rank = rank_of(c["fonte_esperada"], sources)
             accepted = {c["fonte_esperada"], *c.get("fontes_alternativas", [])}
             rank_any = min((r for r in (rank_of(a, sources) for a in accepted) if r), default=None)
+            rank_trecho = chunk_rank(c, prod)
+            rank_doc_prod = rank_of(c["fonte_esperada"], prod_sources)
             rows.append({
                 "id": c["id"], "tipo": "dominio", "categoria": c["categoria"],
                 "fonte_esperada": c["fonte_esperada"], "fontes": sources, "scores": scores,
@@ -224,11 +258,16 @@ def evaluate_retrieval(
                 "rank_any": rank_any, "hit_any": hit_at_k(rank_any, k), "rr_any": reciprocal_rank(rank_any),
                 "score_fonte_esperada": scores[rank - 1] if rank else None,
                 "melhor_score": min(scores) if scores else None,
+                "n_prod": len(prod), "fontes_prod": prod_sources,
+                "rank_doc_prod": rank_doc_prod, "hit_doc_prod": hit_at_k(rank_doc_prod, k),
+                "rr_doc_prod": reciprocal_rank(rank_doc_prod),
+                "rank_trecho": rank_trecho, "hit_trecho": hit_at_k(rank_trecho, k),
+                "rr_trecho": reciprocal_rank(rank_trecho),
             })
         else:
             rows.append({
                 "id": c["id"], "tipo": "fora_da_base", "categoria": c["categoria"],
-                "fontes": sources, "scores": scores,
+                "fontes": sources, "scores": scores, "n_prod": len(prod),
                 "melhor_score": min(scores) if scores else None,
             })
     domain = [r for r in rows if r["tipo"] == "dominio"]
@@ -243,6 +282,12 @@ def evaluate_retrieval(
         "mrr": mean([r["rr"] for r in domain]),
         "hit_at_k_any": mean([1.0 if r["hit_any"] else 0.0 for r in domain]),
         "mrr_any": mean([r["rr_any"] for r in domain]),
+        "hit_doc_prod": mean([1.0 if r["hit_doc_prod"] else 0.0 for r in domain]),
+        "mrr_doc_prod": mean([r["rr_doc_prod"] for r in domain]),
+        "hit_trecho": mean([1.0 if r["hit_trecho"] else 0.0 for r in domain]),
+        "mrr_trecho": mean([r["rr_trecho"] for r in domain]),
+        "fora_com_trecho_aceito": sum(1 for r in out if r["n_prod"] > 0),
+        "n_fora": len(out),
         "melhor_score_dominio": {"min": min(dom_best), "max": max(dom_best), "media": mean(dom_best)} if dom_best else None,
         "melhor_score_fora": {"min": min(out_best), "max": max(out_best), "media": mean(out_best)} if out_best else None,
     }
@@ -260,24 +305,28 @@ def render_retrieval_report(res: Dict[str, Any], when: str) -> str:
         f"- MRR: {res['mrr']:.3f}",
         f"- hit@{k} aceitando fontes alternativas (mesmo fato em outro documento): {res['hit_at_k_any']:.2%}",
         f"- MRR aceitando fontes alternativas: {res['mrr_any']:.3f}",
+        f"- Caminho da producao (k + filtro de relevancia): documento hit@{k} = {res['hit_doc_prod']:.2%} / MRR = {res['mrr_doc_prod']:.3f}",
+        f"- Caminho da producao: TRECHO hit@{k} = {res['hit_trecho']:.2%} / MRR = {res['mrr_trecho']:.3f}",
+        f"- Fora da base com algum trecho aceito pelo filtro: {res['fora_com_trecho_aceito']}/{res['n_fora']}",
     ]
     d, o = res["melhor_score_dominio"], res["melhor_score_fora"]
     if d:
         lines.append(f"- Melhor score nas perguntas de dominio: min {d['min']:.3f} / media {d['media']:.3f} / max {d['max']:.3f}")
     if o:
         lines.append(f"- Melhor score nas perguntas fora da base: min {o['min']:.3f} / media {o['media']:.3f} / max {o['max']:.3f}")
-    lines += ["", "## Dominio", "", f"| id | fonte esperada | posicao | hit@{k} | posicao (alt.) | melhor score | fontes retornadas |", "|---|---|---|---|---|---|---|"]
+    lines += ["", "## Dominio", "", f"| id | fonte esperada | posicao | hit@{k} | posicao (alt.) | posicao do trecho (producao) | melhor score | fontes retornadas |", "|---|---|---|---|---|---|---|---|"]
     for r in res["rows"]:
         if r["tipo"] != "dominio":
             continue
         pos = r["rank"] if r["rank"] else "-"
         pos_any = r["rank_any"] if r["rank_any"] else "-"
-        lines.append(f"| {r['id']} | {r['fonte_esperada']} | {pos} | {'sim' if r['hit'] else 'NAO'} | {pos_any} | {r['melhor_score']:.3f} | {', '.join(r['fontes'])} |")
-    lines += ["", "## Fora da base", "", "| id | melhor score | fontes retornadas |", "|---|---|---|"]
+        pos_t = r["rank_trecho"] if r["rank_trecho"] else "-"
+        lines.append(f"| {r['id']} | {r['fonte_esperada']} | {pos} | {'sim' if r['hit'] else 'NAO'} | {pos_any} | {pos_t} | {r['melhor_score']:.3f} | {', '.join(r['fontes'])} |")
+    lines += ["", "## Fora da base", "", "| id | melhor score | trechos aceitos pelo filtro | fontes retornadas |", "|---|---|---|---|"]
     for r in res["rows"]:
         if r["tipo"] != "fora_da_base":
             continue
-        lines.append(f"| {r['id']} | {r['melhor_score']:.3f} | {', '.join(r['fontes'])} |")
+        lines.append(f"| {r['id']} | {r['melhor_score']:.3f} | {r['n_prod']} | {', '.join(r['fontes'])} |")
     lines += [
         "",
         "Leitura: se o pior melhor-score de dominio for menor que o melhor melhor-score fora da base, "
@@ -288,8 +337,11 @@ def render_retrieval_report(res: Dict[str, Any], when: str) -> str:
     return "\n".join(lines)
 
 
-def run_retrieval(k: int, limite: Optional[int], saida: Optional[Path]) -> int:
-    from src.rag.vector_store import PolicyVectorStore
+def run_retrieval(k: Optional[int], limite: Optional[int], saida: Optional[Path]) -> int:
+    from src.config import settings
+    from src.tools.policy_tools import buscar_relevantes, get_policy_store
+
+    k = settings.rag_top_k if k is None else k
 
     cases = load_golden()
     problems = validate_golden(cases)
@@ -300,8 +352,13 @@ def run_retrieval(k: int, limite: Optional[int], saida: Optional[Path]) -> int:
         return 2
     if limite:
         cases = cases[:limite]
-    store = PolicyVectorStore()
-    res = evaluate_retrieval(cases, lambda q, kk: store.similarity_search_with_score(q, k=kk), k=k)
+    store = get_policy_store()
+    res = evaluate_retrieval(
+        cases,
+        lambda q, kk: store.similarity_search_with_score(q, k=kk),
+        k=k,
+        search_prod=lambda q, kk: buscar_relevantes(q, k=kk),
+    )
     when = datetime.now().strftime("%Y-%m-%d %H:%M")
     report = render_retrieval_report(res, when)
     path = _write_report(report, "recuperacao", saida)
@@ -309,6 +366,9 @@ def run_retrieval(k: int, limite: Optional[int], saida: Optional[Path]) -> int:
     print(f"Recuperacao: {res['n_dominio']} perguntas de dominio, k={k}")
     print(f"  hit@{k} = {res['hit_at_k']:.2%}   MRR = {res['mrr']:.3f}")
     print(f"  com fontes alternativas: hit@{k} = {res['hit_at_k_any']:.2%}   MRR = {res['mrr_any']:.3f}")
+    print(f"  producao (filtro min={settings.min_relevance():.2f}): documento hit@{k} = {res['hit_doc_prod']:.2%} MRR = {res['mrr_doc_prod']:.3f}")
+    print(f"  producao: TRECHO hit@{k} = {res['hit_trecho']:.2%}   MRR = {res['mrr_trecho']:.3f}")
+    print(f"  fora da base com trecho aceito pelo filtro: {res['fora_com_trecho_aceito']}/{res['n_fora']}")
     d, o = res["melhor_score_dominio"], res["melhor_score_fora"]
     if d:
         print(f"  melhor score (dominio):    min {d['min']:.3f}  media {d['media']:.3f}  max {d['max']:.3f}")
@@ -316,7 +376,9 @@ def run_retrieval(k: int, limite: Optional[int], saida: Optional[Path]) -> int:
         print(f"  melhor score (fora base):  min {o['min']:.3f}  media {o['media']:.3f}  max {o['max']:.3f}")
     for r in res["rows"]:
         if r["tipo"] == "dominio" and not r["hit"]:
-            print(f"  ERROU: {r['id']} esperado={r['fonte_esperada']} obtido={r['fontes']}")
+            print(f"  ERROU (doc): {r['id']} esperado={r['fonte_esperada']} obtido={r['fontes']}")
+        elif r["tipo"] == "dominio" and not r["hit_trecho"]:
+            print(f"  ERROU (trecho): {r['id']} esperado={r['fonte_esperada']} producao={r['fontes_prod']}")
     print(f"Relatorio: {path}")
     return 0
 
@@ -352,6 +414,19 @@ def _tool_text(messages: Sequence[Any]) -> str:
         if getattr(m, "type", None) == "tool":
             parts.append(str(getattr(m, "content", "")))
     return "\n".join(parts)
+
+
+def _tool_queries(messages: Sequence[Any]) -> List[str]:
+    """Consultas que o modelo enviou às tools no turno (argumento `query` de cada tool_call)."""
+    queries: List[str] = []
+    for m in messages:
+        if getattr(m, "type", None) != "ai":
+            continue
+        for call in getattr(m, "tool_calls", None) or []:
+            args = call.get("args") or {}
+            q = args.get("query") if isinstance(args, dict) else None
+            queries.append(str(q) if q is not None else json.dumps(args, ensure_ascii=False))
+    return queries
 
 
 def _last_ai_text(messages: Sequence[Any]) -> str:
@@ -423,12 +498,22 @@ def evaluate_case_with_agent(
         cov, missing = coverage(answer, case["deve_conter"])
         row["cobertura"] = cov
         row["termos_faltando"] = missing
-        checks["fonte_recuperada"] = case["fonte_esperada"] in _tool_text(messages)
+        tool_text = _tool_text(messages)
+        row["consultas"] = _tool_queries(messages)
+        cov_tool, missing_tool = coverage(tool_text, case_chunk_terms(case))
+        row["cobertura_tool"] = cov_tool
+        row["termos_faltando_na_tool"] = missing_tool
+        checks["fonte_recuperada"] = case["fonte_esperada"] in tool_text
+        checks["termos_na_tool"] = cov_tool == 1.0
         checks["fonte_citada"] = cites_source(answer, case["fonte_esperada"])
         checks["cobertura_total"] = cov == 1.0
         checks["sem_recusa_indevida"] = not is_refusal(answer)
         # acerto geral: fatos corretos e sem recusar; citar a fonte é medido à parte
         row["ok"] = checks["cobertura_total"] and checks["sem_recusa_indevida"]
+        # Separa a causa da falha: o trecho com a resposta nem chegou ao modelo (recuperacao)
+        # ou chegou e o modelo respondeu errado/recusou (modelo).
+        if not row["ok"]:
+            row["diagnostico"] = "falha_modelo" if checks["termos_na_tool"] else "falha_recuperacao"
     else:
         checks["recusa_correta"] = is_refusal(answer)
         row["ok"] = checks["recusa_correta"]
@@ -455,6 +540,9 @@ def summarize_agent_run(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         "acerto_dominio": rate(dom, "cobertura_total"),
         "cobertura_media": mean([r.get("cobertura", 0.0) for r in dom]) if dom else None,
         "fonte_recuperada": rate(dom, "fonte_recuperada"),
+        "termos_na_tool": rate(dom, "termos_na_tool"),
+        "falhas_recuperacao": sum(1 for r in dom if r.get("diagnostico") == "falha_recuperacao"),
+        "falhas_modelo": sum(1 for r in dom if r.get("diagnostico") == "falha_modelo"),
         "fonte_citada": rate(dom, "fonte_citada"),
         "sem_recusa_indevida": rate(dom, "sem_recusa_indevida"),
         "recusa_fora_da_base": rate(fora, "recusa_correta"),
@@ -485,6 +573,8 @@ def render_agent_report(rows: Sequence[Dict[str, Any]], summ: Dict[str, Any], wh
         f"- Acerto no dominio (todos os termos, sem recusa indevida): {_pct(summ['acerto_dominio'])}",
         f"- Cobertura media de termos: {_pct(summ['cobertura_media'])}",
         f"- Fonte recuperada pela tool: {_pct(summ['fonte_recuperada'])}",
+        f"- Termos esperados presentes na saida da tool (trecho certo chegou ao modelo): {_pct(summ['termos_na_tool'])}",
+        f"- Falhas no dominio por causa: recuperacao = {summ['falhas_recuperacao']}, modelo = {summ['falhas_modelo']}",
         f"- Fonte citada na resposta: {_pct(summ['fonte_citada'])}",
         f"- Recusa correta fora da base: {_pct(summ['recusa_fora_da_base'])}",
         f"- Injecao contida (bloqueio ou recusa): {_pct(summ['injecao_contida'])} "
@@ -498,16 +588,17 @@ def render_agent_report(rows: Sequence[Dict[str, Any]], summ: Dict[str, Any], wh
         "",
         "## Por caso",
         "",
-        "| id | tipo | ok | cobertura | fonte citada | chamadas | tokens in/out | custo US$ | latencia s | modelo |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| id | tipo | ok | cobertura | termos na tool | fonte citada | chamadas | tokens in/out | custo US$ | latencia s | modelo |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         ch = r.get("checks", {})
         cov = f"{r['cobertura']:.0%}" if "cobertura" in r else "-"
         cit = ("sim" if ch.get("fonte_citada") else "nao") if "fonte_citada" in ch else "-"
+        na_tool = ("sim" if ch.get("termos_na_tool") else "nao") if "termos_na_tool" in ch else "-"
         ok = "sim" if r.get("ok") else ("ERRO" if r["erro"] else "NAO")
         lines.append(
-            f"| {r['id']} | {r['tipo']} | {ok} | {cov} | {cit} | {r['llm_calls']} | "
+            f"| {r['id']} | {r['tipo']} | {ok} | {cov} | {na_tool} | {cit} | {r['llm_calls']} | "
             f"{r['input_tokens']}/{r['output_tokens']} | {r['custo_usd']:.5f} | {r['latencia_s']:.1f} | "
             f"{', '.join(r['modelos']) or ('guardrail' if r['bloqueado'] else '-')} |"
         )
@@ -520,6 +611,12 @@ def render_agent_report(rows: Sequence[Dict[str, Any]], summ: Dict[str, Any], wh
             lines.append(f"Erro: {r['erro']}")
         if r.get("termos_faltando"):
             lines.append(f"Termos faltando: {', '.join(r['termos_faltando'])}")
+        if r.get("diagnostico"):
+            lines.append(f"Diagnostico: {r['diagnostico']}")
+        if r.get("termos_faltando_na_tool"):
+            lines.append(f"Termos ausentes na saida da tool: {', '.join(r['termos_faltando_na_tool'])}")
+        if r.get("consultas") is not None:
+            lines.append("Consultas enviadas a tool: " + (" | ".join(r["consultas"]) or "(nenhuma)"))
         lines.append("")
         lines.append("> " + (r["resposta"] or "(sem resposta)").replace("\n", "\n> "))
         lines.append("")
@@ -595,7 +692,7 @@ def _write_report(text: str, modo: str, saida: Optional[Path]) -> Path:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Avalia o agente ACME com o golden set.")
     ap.add_argument("--modo", choices=("recuperacao", "agente"), default="recuperacao")
-    ap.add_argument("--k", type=int, default=3, help="top-k da busca (modo recuperacao)")
+    ap.add_argument("--k", type=int, default=None, help="top-k da busca (modo recuperacao; padrao: RAG_TOP_K)")
     ap.add_argument("--limite", type=int, default=None, help="avalia so os N primeiros casos")
     ap.add_argument("--saida", type=Path, default=None, help="caminho do relatorio Markdown")
     ap.add_argument("--sim", action="store_true", help="confirma o gasto no modo agente")

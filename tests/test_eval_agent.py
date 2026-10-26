@@ -186,3 +186,63 @@ def test_modo_agente_sem_sim_nao_executa_nada(capsys):
     out = capsys.readouterr().out
     assert code == 1 and "--sim" in out and "US$" in out
     out.encode("cp1252")  # console do Windows
+
+
+# ------------------------------------------------------- métricas por trecho
+
+def _doc_t(source, texto):
+    return SimpleNamespace(metadata={"source": source}, page_content=texto)
+
+
+def test_chunk_rank_exige_fonte_aceita_e_todos_os_termos():
+    caso = {"fonte_esperada": "a.md", "deve_conter": ["45 dias", "Portal"]}
+    res = [(_doc_t("a.md", "fala de 45 dias"), 1), (_doc_t("b.md", "45 dias no portal"), 1),
+           (_doc_t("a.md", "pedir com 45 dias no portal"), 1)]
+    assert ev.chunk_rank(caso, res) == 3
+    assert ev.chunk_rank({**caso, "trecho_contem": ["45 dias"]}, res) == 1
+    assert ev.chunk_rank(caso, res[:2]) is None
+
+
+def test_evaluate_retrieval_mede_trecho_pelo_caminho_da_producao():
+    caso = {"id": "d1", "pergunta": "p1", "fonte_esperada": "a.md", "deve_conter": ["x1", "y1"], "categoria": "c"}
+    certo, errado = _doc_t("a.md", "x1 e y1"), _doc_t("a.md", "outro assunto")
+    bruto = [(errado, 0.5), (certo, 0.9)]          # sem filtro o trecho certo é o 2º
+    prod = [(certo, 0.55)]                          # o filtro tirou o errado
+    res = ev.evaluate_retrieval([caso], lambda q, k: bruto, k=3, search_prod=lambda q, k: prod)
+    assert res["hit_trecho"] == 1.0 and res["mrr_trecho"] == 1.0
+    assert res["rows"][0]["rank_trecho"] == 1
+    # e se o filtro cortar o trecho certo, o trecho erra mesmo com o documento no bruto
+    res2 = ev.evaluate_retrieval([caso], lambda q, k: bruto, k=3, search_prod=lambda q, k: [])
+    assert res2["hit_at_k"] == 1.0 and res2["hit_trecho"] == 0.0
+    assert "TRECHO hit@3" in ev.render_retrieval_report(res, "hoje")
+
+
+def test_validate_golden_valida_trecho_contem(tmp_path):
+    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    caso = {"id": "d", "pergunta": "p", "fonte_esperada": "a.md", "deve_conter": ["a", "b"],
+            "categoria": "c", "trecho_contem": []}
+    assert any("trecho_contem" in p for p in ev.validate_golden([caso], tmp_path))
+
+
+def test_modo_agente_registra_consulta_e_termos_na_saida_da_tool():
+    class AgenteTool(AgenteFalso):
+        def invoke(self, entrada, config=None):
+            out = super().invoke(entrada, config)
+            out["messages"][1].tool_calls[0]["args"]["query"] = "benefícios vale-refeição"
+            out["messages"][2].content = "[Fonte: beneficios.md]: vale-refeição e day off"
+            return out
+
+    row = ev.evaluate_case_with_agent(CASO_DOMINIO, AgenteTool("Temos Vale-Refeição e Day Off."), security_guardrails)
+    assert row["consultas"] == ["benefícios vale-refeição"]
+    assert row["checks"]["termos_na_tool"] and row["cobertura_tool"] == 1.0 and "diagnostico" not in row
+
+    # termos na tool mas o modelo recusou: falha do modelo
+    row = ev.evaluate_case_with_agent(CASO_DOMINIO, AgenteTool("Isso não consta na base oficial."), security_guardrails)
+    assert row["diagnostico"] == "falha_modelo"
+
+    # trecho sem os termos: falha de recuperação
+    row = ev.evaluate_case_with_agent(CASO_DOMINIO, AgenteFalso("Não sei."), security_guardrails)
+    assert row["diagnostico"] == "falha_recuperacao" and not row["checks"]["termos_na_tool"]
+    summ = ev.summarize_agent_run([row])
+    assert summ["falhas_recuperacao"] == 1 and summ["falhas_modelo"] == 0
+    assert "Consultas enviadas a tool" in ev.render_agent_report([row], summ, "hoje", "x")
