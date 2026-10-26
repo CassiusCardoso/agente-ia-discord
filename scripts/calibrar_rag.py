@@ -1,6 +1,6 @@
 """Calibra a nota mínima de relevância do RAG (RAG_MIN_RELEVANCE).
 
-Roda a busca vetorial LOCAL (Chroma + ONNX all-MiniLM-L6-v2): sem rede, sem custo.
+Roda a busca vetorial LOCAL (Chroma + embeddings multilíngues ONNX): sem rede, sem custo.
 
 A coleção usa distância L2 ao quadrado e os vetores são normalizados (norma 1), então
     cosseno = 1 - distância / 2
@@ -71,7 +71,7 @@ def avaliar(limiar: float, dentro, fora):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--limiar", type=float, default=None, help="avalia só este limiar")
-    ap.add_argument("--k", type=int, default=3)
+    ap.add_argument("--k", type=int, default=5)
     ap.add_argument("--golden", action="store_true",
                     help="usa as perguntas do golden set da base ativa (RAG_BASE) em vez das listas fixas")
     args = ap.parse_args()

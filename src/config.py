@@ -78,12 +78,20 @@ class Settings(BaseSettings):
     github_retention_days: int = Field(default=30, ge=1, alias="GITHUB_RETENTION_DAYS")
 
     # --- RAG (Fase 3) ---
-    # Top-K: quantos trechos a ferramenta busca no banco vetorial.
-    rag_top_k: int = Field(default=3, ge=1, le=10, alias="RAG_TOP_K")
+    # Top-K: quantos trechos a ferramenta busca no banco vetorial. Com chunking por seção (trechos
+    # curtos, ~300-1000 caracteres) 5 trechos custam ~1,5 mil caracteres de contexto e dão folga
+    # quando o trecho certo não é o 1º.
+    rag_top_k: int = Field(default=5, ge=1, le=10, alias="RAG_TOP_K")
     # Nota mínima de relevância (similaridade de cosseno, 0-1). Abaixo dela o trecho é
-    # descartado e a ferramenta responde "nenhum documento relevante". Calibrada com
-    # scripts/calibrar_rag.py (ver docs/arquitetura_llm/fase3_rag.md).
-    rag_min_relevance: float = Field(default=0.50, ge=0.0, le=1.0, alias="RAG_MIN_RELEVANCE")
+    # descartado e a ferramenta responde "nenhum documento relevante". Vazio = padrão da base ativa
+    # (rag_paths()["min_relevance"]), calibrado com scripts/calibrar_rag.py (ver
+    # docs/arquitetura_llm/fase3_rag.md). Definir RAG_MIN_RELEVANCE força o mesmo valor em qualquer base.
+    rag_min_relevance: Optional[float] = Field(default=None, ge=0.0, le=1.0, alias="RAG_MIN_RELEVANCE")
+
+    @field_validator("rag_min_relevance", mode="before")
+    @classmethod
+    def _min_relevance_vazio(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
     # Base de conhecimento do RAG: "demo" (fictícia, padrão) ou "real" (documentos da empresa).
     # Cada uma tem diretório de documentos, diretório Chroma e coleção próprios: nunca se misturam.
@@ -105,13 +113,21 @@ class Settings(BaseSettings):
                 "persist_directory": "./chroma_db",
                 "collection_name": "company_policies",
                 "golden": os.path.join("eval", "golden_set.json"),
+                "min_relevance": 0.40,
             }
         return {
             "knowledge_dir": os.path.join("data", "demo_knowledge"),
             "persist_directory": "./chroma_db_demo",
             "collection_name": "company_policies_demo",
             "golden": os.path.join("eval", "golden_set_demo.json"),
+            "min_relevance": 0.30,
         }
+
+    def min_relevance(self) -> float:
+        """Nota mínima efetiva: RAG_MIN_RELEVANCE se definida, senão o padrão da base ativa."""
+        if self.rag_min_relevance is not None:
+            return self.rag_min_relevance
+        return self.rag_paths()["min_relevance"]
 
     @staticmethod
     def _has_key(value: Optional[str]) -> bool:

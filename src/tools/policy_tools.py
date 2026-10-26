@@ -47,8 +47,8 @@ def get_policy_store() -> PolicyVectorStore:
 def distancia_para_relevancia(distancia: float) -> float:
     """Converte a distância do Chroma em similaridade de cosseno (0-1, maior = mais relevante).
 
-    A coleção `company_policies` usa space='l2' (distância euclidiana AO QUADRADO) e os
-    embeddings do all-MiniLM-L6-v2 têm norma 1, logo: cosseno = 1 - distância / 2.
+    As coleções usam space='l2' (distância euclidiana AO QUADRADO) e os embeddings
+    (paraphrase-multilingual-MiniLM-L12-v2, normalizados) têm norma 1, logo: cosseno = 1 - distância / 2.
     """
     return max(0.0, min(1.0, 1.0 - distancia / 2.0))
 
@@ -68,7 +68,7 @@ def buscar_relevantes(query: str, k: Optional[int] = None,
                       min_relevance: Optional[float] = None) -> List[Tuple[Document, float]]:
     """Busca k trechos e mantém só os com relevância >= nota mínima (ordem decrescente)."""
     k = settings.rag_top_k if k is None else k
-    minimo = settings.rag_min_relevance if min_relevance is None else min_relevance
+    minimo = settings.min_relevance() if min_relevance is None else min_relevance
     brutos = get_policy_store().similarity_search_with_score(query, k=k)
     pontuados = [(doc, distancia_para_relevancia(dist)) for doc, dist in brutos]
     return sorted([p for p in pontuados if p[1] >= minimo], key=lambda p: -p[1])
