@@ -32,7 +32,7 @@ from typing import List, Dict, Any, Optional
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from src.rag.vector_store import PolicyVectorStore
-from src.rag.embeddings import get_embedding_model
+from src.rag.embeddings import embedding_model_name, get_embedding_model
 
 
 def format_header(title: str, width: int = 78) -> str:
@@ -94,7 +94,7 @@ def get_collection_stats(store: PolicyVectorStore) -> Dict[str, Any]:
         "persist_directory": os.path.abspath(store.persist_directory),
         "total_chunks": count,
         "embedding_dimension": embedding_dim,
-        "embedding_model": "all-MiniLM-L6-v2 (Chroma ONNX Runtime Local)",
+        "embedding_model": embedding_model_name(),
         "sample_vector_slice_8dim": sample_embedding,
         "sources_count": len(sources_breakdown),
         "sources": sources_breakdown

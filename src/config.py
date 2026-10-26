@@ -105,9 +105,33 @@ class Settings(BaseSettings):
             raise ValueError("RAG_BASE deve ser 'demo' ou 'real'")
         return v
 
+    # Provedor de embeddings: "gemini" (API paga, sem treino; padrão, ~150-200 MB de RAM) ou
+    # "local" (fastembed/ONNX, sem rede, ~580 MB a mais; testes e uso offline).
+    embedding_provider: str = Field(default="gemini", alias="EMBEDDING_PROVIDER", description="gemini | local")
+
+    @field_validator("embedding_provider", mode="before")
+    @classmethod
+    def _normaliza_embedding_provider(cls, v):
+        v = (v or "gemini").strip().lower() if isinstance(v, str) else "gemini"
+        if v not in ("gemini", "local"):
+            raise ValueError("EMBEDDING_PROVIDER deve ser 'gemini' ou 'local'")
+        return v
+
+    # Trava da base real: com embeddings no Gemini, indexar a base real envia TODOS os documentos
+    # da empresa para a API. Só com autorização explícita (RH), ver docs/apresentacao_rh/PLANO.md.
+    rag_real_autorizado: bool = Field(default=False, alias="RAG_REAL_AUTORIZADO")
+
+    def base_real_bloqueada(self) -> bool:
+        """True se a base real não pode ser usada: embeddings externos sem autorização."""
+        return self.embedding_provider == "gemini" and not self.rag_real_autorizado
+
     def rag_paths(self) -> dict:
         """Caminhos da base ativa: documentos, diretório Chroma, coleção e golden set."""
-        if self.rag_base == "real":
+        return self.rag_paths_de(self.rag_base)
+
+    def rag_paths_de(self, base: str) -> dict:
+        """Caminhos de uma base específica ("demo" ou "real")."""
+        if base == "real":
             return {
                 "knowledge_dir": os.path.join("data", "curated_knowledge"),
                 "persist_directory": "./chroma_db",

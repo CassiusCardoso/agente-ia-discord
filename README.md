@@ -47,7 +47,11 @@ O assistente consulta uma de duas bases, escolhida pela variável `RAG_BASE`. Ca
 | `demo` (**padrão**) | `data/demo_knowledge/` (consultoria fictícia "Vértice Tecnologia") | `chroma_db_demo/` (coleção `company_policies_demo`) | `eval/golden_set_demo.json` |
 | `real` | `data/curated_knowledge/` | `chroma_db/` (coleção `company_policies`) | `eval/golden_set.json` |
 
-A base real só é usada com `RAG_BASE=real` explícito. Para indexar a base ativa: `python scripts/ingerir_base.py` (o bot também indexa no startup). Avaliação sem custo: `python scripts/eval_agent.py --modo recuperacao`.
+A base real só é usada com `RAG_BASE=real` explícito. Para indexar a base ativa: `python scripts/ingerir_base.py` (o bot também indexa no startup). Avaliação da busca: `python scripts/eval_agent.py --modo recuperacao` (centésimos de centavo com embeddings no Gemini; grátis com `EMBEDDING_PROVIDER=local`).
+
+**Embeddings (`EMBEDDING_PROVIDER`):** `gemini` (padrão) usa o `gemini-embedding-2` (768 dimensões) pela API paga, que não treina com os dados; o bot fica em ~150-200 MB de RAM. `local` usa o `paraphrase-multilingual-MiniLM-L12-v2` via fastembed, sem rede, mas com ~580 MB a mais; ele só vem com `pip install -r requirements-dev.txt` e é o que os testes usam.
+
+**Trava da base real (`RAG_REAL_AUTORIZADO`):** com embeddings no Gemini, indexar a base real envia todos os documentos da empresa para a API. Por isso, `RAG_BASE=real` com `EMBEDDING_PROVIDER=gemini` só funciona com `RAG_REAL_AUTORIZADO=true`. Sem a variável, o bot sobe sem a consulta às políticas (chamados, Jira e GitHub continuam) e a tool responde que a base está indisponível.
 
 ## 🐙 GitHub Tracker (dashboard ao vivo + `/github`)
 

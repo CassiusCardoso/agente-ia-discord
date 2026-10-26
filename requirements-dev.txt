@@ -1,0 +1,4 @@
+# Dependências de desenvolvimento e testes (não vão na imagem de produção).
+-r requirements.txt
+# Embeddings locais (EMBEDDING_PROVIDER=local): usados pelos testes, sem rede e sem custo.
+fastembed==0.9.0

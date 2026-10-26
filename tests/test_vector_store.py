@@ -30,10 +30,10 @@ def test_ingest_and_search_policy(temp_vector_store):
 
 
 def test_colecao_grava_o_modelo_de_embeddings(temp_vector_store):
-    from src.rag.embeddings import EMBEDDING_MODEL_NAME
+    from src.rag.embeddings import embedding_model_name
 
     temp_vector_store.ingest_file(os.path.join("data", "raw_policies", "politica_trabalho_remoto.md"))
-    assert temp_vector_store.store._collection.metadata["embedding_model"] == EMBEDDING_MODEL_NAME
+    assert temp_vector_store.store._collection.metadata["embedding_model"] == embedding_model_name()
 
 
 def test_colecao_de_outro_modelo_e_recriada_vazia(tmp_path):

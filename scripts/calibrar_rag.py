@@ -1,6 +1,7 @@
 """Calibra a nota mínima de relevância do RAG (RAG_MIN_RELEVANCE).
 
-Roda a busca vetorial LOCAL (Chroma + embeddings multilíngues ONNX): sem rede, sem custo.
+Roda a busca vetorial com o provedor de embeddings configurado (EMBEDDING_PROVIDER): com gemini
+custa centésimos de centavo; com local, sem rede e sem custo. A base real exige RAG_REAL_AUTORIZADO.
 
 A coleção usa distância L2 ao quadrado e os vetores são normalizados (norma 1), então
     cosseno = 1 - distância / 2

@@ -2,8 +2,8 @@
 
 Dois modos:
 
-  --modo recuperacao (padrão, GRÁTIS)
-      Só busca vetorial local (sem LLM). Mede hit@k e MRR da fonte esperada (documento) e
+  --modo recuperacao (padrão; grátis com EMBEDDING_PROVIDER=local, centésimos de centavo com gemini)
+      Só busca vetorial (sem LLM). Mede hit@k e MRR da fonte esperada (documento) e
       do trecho esperado (um trecho que contém os termos de `trecho_contem`, por padrão
       `deve_conter`), este pelo mesmo caminho da produção (`buscar_relevantes`, com k e
       filtro de relevância). Registra o melhor score das perguntas fora da base.

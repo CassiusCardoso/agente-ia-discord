@@ -145,3 +145,14 @@ Diagnóstico (eval em modo agente na base fictícia, 50%): o trecho com a respos
 ## Nome da empresa e escopo por base
 
 `rag_paths()` traz `company_name` e `scope` por `RAG_BASE` (demo: Vértice Tecnologia; real: ACME Consultoria). O prompt do sistema é um template (`build_system_prompt`) e a descrição da tool é gerada por `build_tool_description`. O prompt também recusa perguntas fora do escopo da empresa, exige chamar a tool antes de dizer "não consta" e permite uma segunda busca reformulada.
+
+## Atualização: embeddings no Gemini (memória) e trava da base real
+
+- **Por quê:** o modelo local (`paraphrase-multilingual-MiniLM-L12-v2`, fastembed/ONNX) ocupava ~580 MB de RAM, e o bot inteiro ~750 MB, acima dos 512 MB de planos gratuitos. Sem o modelo, o processo fica em ~150-200 MB.
+- **Agora:** `EMBEDDING_PROVIDER=gemini` (padrão) usa o `gemini-embedding-2` com 768 dimensões (`src/rag/embeddings.py`). O modelo não aceita `task_type`: a tarefa vai no prefixo do texto (`task: search result | query: …` para a pergunta e `title: … | text: …` para o trecho, com o título tirado do prefixo `Documento: …` do chunking). Cada texto vai como um `Content` próprio, em lotes de 50: uma lista de strings soltas seria tratada como um conteúdo só e devolveria um vetor. Os vetores são normalizados, então `cosseno = 1 - distância/2` continua valendo.
+- **Custo:** US$ 0,20 por 1 milhão de tokens. Indexar a base demo custa ~US$ 0,0006; cada pergunta, ~US$ 0,000004.
+- **Local continua disponível** com `EMBEDDING_PROVIDER=local` (`requirements-dev.txt`), e é o que os testes usam (`tests/conftest.py`): os testes nunca chamam a API.
+- **Troca de modelo:** o nome gravado na coleção passa a ser `gemini-embedding-2@768`; índices antigos são apagados e reindexados no startup.
+- **Trava da base real:** com Gemini, `PolicyVectorStore` recusa abrir o índice real (`chroma_db/`, `company_policies`) e `ingest_*` recusa ler `data/curated_knowledge/`, `data/raw_policies/` e `base-docs-empresa/` sem `RAG_REAL_AUTORIZADO=true` (`BaseRealNaoAutorizada`). O startup segue sem RAG e a tool devolve `MSG_RAG_INDISPONIVEL`.
+- **Limiar da base real:** o 0,40 foi calibrado com o modelo local e precisa ser recalibrado com o Gemini depois da autorização.
+

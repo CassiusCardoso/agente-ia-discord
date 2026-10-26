@@ -14,10 +14,36 @@ from typing import List, Tuple, Set, Optional
 from langchain_core.documents import Document
 from langchain_chroma import Chroma
 from src.config import settings
-from src.rag.embeddings import EMBEDDING_MODEL_NAME, get_embedding_model
+from src.rag.embeddings import embedding_model_name, get_embedding_model
 from src.rag.chunking import split_document
 
 logger = logging.getLogger(__name__)
+
+# Documentos e índice da base real: com embeddings no Gemini, indexar ou abrir qualquer um deles
+# exige RAG_REAL_AUTORIZADO=true (settings.base_real_bloqueada()).
+DIRETORIOS_REAIS = (os.path.join("data", "curated_knowledge"), os.path.join("data", "raw_policies"),
+                    "base-docs-empresa")
+
+
+class BaseRealNaoAutorizada(RuntimeError):
+    """Uso da base real com embeddings externos sem RAG_REAL_AUTORIZADO=true."""
+
+
+MSG_BASE_REAL_BLOQUEADA = (
+    "Base real bloqueada: com EMBEDDING_PROVIDER=gemini, indexar ou consultar a base real envia "
+    "os documentos da empresa para a API do Gemini. Defina RAG_REAL_AUTORIZADO=true só depois da "
+    "autorização (ver docs/apresentacao_rh/PLANO.md), ou use RAG_BASE=demo."
+)
+
+
+def _dentro_de(caminho: str, base: str) -> bool:
+    caminho, base = os.path.abspath(caminho), os.path.abspath(base)
+    return os.path.commonpath([caminho, base]) == base
+
+
+def _exigir_autorizacao_para(caminho: str) -> None:
+    if settings.base_real_bloqueada() and any(_dentro_de(caminho, d) for d in DIRETORIOS_REAIS):
+        raise BaseRealNaoAutorizada(MSG_BASE_REAL_BLOQUEADA)
 
 
 def extract_category_from_markdown(content: str, default_category: str = "Políticas Internas") -> str:
@@ -34,6 +60,11 @@ class PolicyVectorStore:
         paths = settings.rag_paths()
         self.persist_directory = persist_directory or paths["persist_directory"]
         self.collection_name = collection_name or paths["collection_name"]
+        if settings.base_real_bloqueada():
+            real = settings.rag_paths_de("real")
+            if (os.path.abspath(self.persist_directory) == os.path.abspath(real["persist_directory"])
+                    or self.collection_name == real["collection_name"]):
+                raise BaseRealNaoAutorizada(MSG_BASE_REAL_BLOQUEADA)
         self.embeddings = get_embedding_model()
         self._store = None
 
@@ -42,7 +73,7 @@ class PolicyVectorStore:
             collection_name=self.collection_name,
             embedding_function=self.embeddings,
             persist_directory=self.persist_directory,
-            collection_metadata={"embedding_model": EMBEDDING_MODEL_NAME},
+            collection_metadata={"embedding_model": embedding_model_name()},
         )
 
     @property
@@ -58,15 +89,16 @@ class PolicyVectorStore:
         reindexa tudo a partir dos documentos. Evita buscas silenciosamente erradas no
         chroma_db versionado e no Railway depois de trocar o modelo."""
         colecao = self._store._collection
+        atual = embedding_model_name()
         modelo = (colecao.metadata or {}).get("embedding_model")
-        if modelo == EMBEDDING_MODEL_NAME:
+        if modelo == atual:
             return
         if colecao.count() == 0:
-            colecao.modify(metadata={"embedding_model": EMBEDDING_MODEL_NAME})
+            colecao.modify(metadata={"embedding_model": atual})
             return
         logger.warning(
             "Coleção '%s' foi indexada com o modelo %r e o atual é %r: apagando para reindexar.",
-            self.collection_name, modelo, EMBEDDING_MODEL_NAME,
+            self.collection_name, modelo, atual,
         )
         self._store.delete_collection()
         self._store = self._abrir_colecao()
@@ -89,7 +121,8 @@ class PolicyVectorStore:
         """Lê um arquivo local, divide em chunks e indexa no banco vetorial."""
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"Arquivo não encontrado: {file_path}")
-        
+        _exigir_autorizacao_para(file_path)
+
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
 
@@ -118,6 +151,7 @@ class PolicyVectorStore:
         """
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Diretório não encontrado: {dir_path}")
+        _exigir_autorizacao_para(dir_path)
 
         # Mecanismo de controle de duplicidade: checar fontes já indexadas
         existing_data = self.store.get(include=["metadatas"])

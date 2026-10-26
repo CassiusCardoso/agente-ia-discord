@@ -14,7 +14,7 @@ import logging
 from src.config import settings
 from src.bot.discord_client import build_discord_bot
 from src.bot.web_server import start_web_server
-from src.rag.vector_store import PolicyVectorStore
+from src.rag.vector_store import BaseRealNaoAutorizada, PolicyVectorStore
 
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,12 @@ def setup_knowledge_base():
     """Garante que os documentos da base ativa (RAG_BASE) estejam indexados no banco vetorial."""
     curated_dir = settings.rag_paths()["knowledge_dir"]
     print(f"Base de conhecimento ativa: RAG_BASE={settings.rag_base} ({curated_dir})")
-    store = PolicyVectorStore()
+    try:
+        store = PolicyVectorStore()
+    except BaseRealNaoAutorizada as e:
+        # O bot sobe sem o RAG (chamados, Jira e GitHub seguem funcionando); a tool avisa.
+        print(f"⚠️ {e}")
+        return
     if os.path.isdir(curated_dir):
         count = store.ingest_directory(curated_dir)
         print(f"Base de conhecimento curada indexada: {count} novos fragmentos adicionados ao ChromaDB.")

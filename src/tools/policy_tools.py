@@ -19,17 +19,22 @@ from langchain_core.tools import tool
 from src.agent.prompts import build_tool_description
 from src.config import settings
 from src.core.metrics import metrics_collector
-from src.rag.vector_store import PolicyVectorStore
+from src.rag.vector_store import BaseRealNaoAutorizada, PolicyVectorStore
 
 TAG_ABERTURA = "<documentos_recuperados>"
 TAG_FECHAMENTO = "</documentos_recuperados>"
+
+MSG_RAG_INDISPONIVEL = (
+    "A consulta às políticas está indisponível no momento (base de conhecimento não autorizada). "
+    "Oriente o colaborador a procurar o RH ou abrir um chamado."
+)
 
 MSG_SEM_DOCUMENTO = (
     "Nenhum documento relevante encontrado sobre esse tópico na base de conhecimento oficial."
 )
 
 # --- Instância única por processo (lazy) ---
-# Criar PolicyVectorStore carrega o modelo ONNX e abre o Chroma: caro. Fazemos uma vez só.
+# Criar PolicyVectorStore abre o Chroma e o cliente de embeddings: caro. Fazemos uma vez só.
 # Tradeoff: o índice é lido no startup; reindexar exige reiniciar o processo.
 _store: Optional[PolicyVectorStore] = None
 _store_lock = threading.Lock()
@@ -49,7 +54,7 @@ def distancia_para_relevancia(distancia: float) -> float:
     """Converte a distância do Chroma em similaridade de cosseno (0-1, maior = mais relevante).
 
     As coleções usam space='l2' (distância euclidiana AO QUADRADO) e os embeddings
-    (paraphrase-multilingual-MiniLM-L12-v2, normalizados) têm norma 1, logo: cosseno = 1 - distância / 2.
+    (src/rag/embeddings.py, sempre normalizados) têm norma 1, logo: cosseno = 1 - distância / 2.
     """
     return max(0.0, min(1.0, 1.0 - distancia / 2.0))
 
@@ -94,6 +99,12 @@ def consultar_politicas_internas(query: str) -> str:
     t0 = time.time()
     try:
         resultados = buscar_relevantes(query)
+    except BaseRealNaoAutorizada:
+        metrics_collector.record_tool_call("consultar_politicas_internas", success=False,
+                                           latency_ms=(time.time() - t0) * 1000,
+                                           error="base real não autorizada")
+        return MSG_RAG_INDISPONIVEL
+    try:
         dur_ms = (time.time() - t0) * 1000
         metrics_collector.record_tool_call("consultar_politicas_internas", success=True, latency_ms=dur_ms)
         if not resultados:
