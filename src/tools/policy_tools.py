@@ -1,4 +1,4 @@
-"""Ferramenta para consulta de políticas internas da empresa ACME via RAG.
+"""Ferramenta para consulta de políticas internas da empresa (base ativa: RAG_BASE) via RAG.
 
 Conceito-Chave para a Certificação Oracle:
 - Tools são as "mãos" do agente: a fronteira com o mundo real. Tudo que elas devolvem
@@ -16,6 +16,7 @@ from typing import List, Optional, Tuple
 from langchain_core.documents import Document
 from langchain_core.tools import tool
 
+from src.agent.prompts import build_tool_description
 from src.config import settings
 from src.core.metrics import metrics_collector
 from src.rag.vector_store import PolicyVectorStore
@@ -89,12 +90,7 @@ def formatar_documentos(resultados: List[Tuple[Document, float]]) -> str:
 
 @tool
 def consultar_politicas_internas(query: str) -> str:
-    """
-    Útil para consultar regras, benefícios, diretrizes, plano de carreira,
-    metodologia de sprints, férias, banco de horas, cuidados com servidor e
-    políticas corporativas da ACME Consultoria.
-    O argumento deve ser uma pergunta ou termos de busca em português.
-    """
+    """Consulta as políticas internas da empresa (descrição definida por RAG_BASE, ver abaixo)."""
     t0 = time.time()
     try:
         resultados = buscar_relevantes(query)
@@ -107,3 +103,7 @@ def consultar_politicas_internas(query: str) -> str:
         dur_ms = (time.time() - t0) * 1000
         metrics_collector.record_tool_call("consultar_politicas_internas", success=False, latency_ms=dur_ms, error=str(e))
         raise
+
+
+# Descrição da tool gerada a partir da base ativa (nome da empresa e temas vêm da config).
+consultar_politicas_internas.description = build_tool_description()

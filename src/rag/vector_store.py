@@ -155,7 +155,7 @@ class PolicyVectorStore:
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            category = extract_category_from_markdown(content, default_category="Políticas Corporativas ACME")
+            category = extract_category_from_markdown(content, default_category="Políticas Corporativas")
             docs = split_document(content, source_name=filename, category=category)
             raw_chunks = docs
 

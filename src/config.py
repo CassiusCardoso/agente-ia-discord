@@ -114,6 +114,11 @@ class Settings(BaseSettings):
                 "collection_name": "company_policies",
                 "golden": os.path.join("eval", "golden_set.json"),
                 "min_relevance": 0.40,
+                "company_name": "ACME Consultoria",
+                "scope": (
+                    "trabalho remoto/híbrido, férias, benefícios, equipamentos, suporte de TI, "
+                    "plano de carreira, metodologia Scrum, código de conduta e reembolsos"
+                ),
             }
         return {
             "knowledge_dir": os.path.join("data", "demo_knowledge"),
@@ -121,7 +126,20 @@ class Settings(BaseSettings):
             "collection_name": "company_policies_demo",
             "golden": os.path.join("eval", "golden_set_demo.json"),
             "min_relevance": 0.30,
+            "company_name": "Vértice Tecnologia",
+            "scope": (
+                "ausências e licenças, benefícios e auxílios, código de conduta, férias, "
+                "plano de carreira, ponto e banco de horas"
+            ),
         }
+
+    def company_name(self) -> str:
+        """Nome da empresa dona dos documentos da base ativa."""
+        return self.rag_paths()["company_name"]
+
+    def company_scope(self) -> str:
+        """Temas cobertos pela base ativa (usado no prompt e na descrição da tool)."""
+        return self.rag_paths()["scope"]
 
     def min_relevance(self) -> float:
         """Nota mínima efetiva: RAG_MIN_RELEVANCE se definida, senão o padrão da base ativa."""

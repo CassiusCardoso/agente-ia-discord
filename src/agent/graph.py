@@ -30,7 +30,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 
 from src.config import settings
 from src.core.llm_factory import get_llm_chain
-from src.agent.prompts import AGENT_SYSTEM_PROMPT
+from src.agent.prompts import build_system_prompt
 from src.tools.policy_tools import consultar_politicas_internas
 
 
@@ -146,12 +146,12 @@ def build_middleware(chain: Sequence) -> list:
     return middleware
 
 
-def build_agent(chain: Sequence, tools: Optional[list] = None, checkpointer=None, system_prompt: str = AGENT_SYSTEM_PROMPT):
+def build_agent(chain: Sequence, tools: Optional[list] = None, checkpointer=None, system_prompt: Optional[str] = None):
     """Compila o agente a partir de uma cadeia de modelos já construída (útil em testes)."""
     return _lc_create_agent(
         model=chain[0],
         tools=tools if tools is not None else [consultar_politicas_internas],
-        system_prompt=system_prompt,
+        system_prompt=system_prompt if system_prompt is not None else build_system_prompt(),
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
         middleware=build_middleware(chain),
     )
