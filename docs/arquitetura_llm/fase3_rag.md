@@ -132,3 +132,12 @@ O mínimo de erros bruto fica em 0.56-0.58 (1 FP: "teoria da relatividade"). Por
 - **Busca híbrida** (BM25 + vetorial), conforme `docs/arquitetura_rag_acme.md` §6: ajuda em consultas curtas por palavra-chave ("ferias", "home office") que o vetor pontua mal.
 - A calibração usa 23 perguntas; ampliar com perguntas reais dos logs/golden set da Fase 5.
 - Não há validação de integridade dos documentos indexados (envenenamento na origem): a defesa é só em runtime.
+
+## Atualização: recuperação por seção, embeddings multilíngues e limiar por base
+
+Diagnóstico (eval em modo agente na base fictícia, 50%): o trecho com a resposta não chegava ao modelo. Correções:
+
+- **Embeddings**: `paraphrase-multilingual-MiniLM-L12-v2` (384 dim, português), local via ONNX (fastembed), no lugar do all-MiniLM-L6-v2 (inglês). O nome do modelo fica nos metadados da coleção Chroma; ao abrir uma coleção criada com outro modelo, `PolicyVectorStore` apaga e recria a coleção vazia e o `setup_knowledge_base` (startup) reindexa a partir dos documentos. Nos testes, um `chroma_db/` antigo é reconstruído sozinho na primeira abertura.
+- **Chunking único** (`src/rag/chunking.py`): um trecho por seção `##`, prefixado com `Documento: <título> | Seção: <seção>`; seção acima de 1000 caracteres é subdividida (prefixo repetido); cabeçalho `##` gigante vira rótulo curto e o texto original vai para o corpo.
+- **`RAG_TOP_K` = 5** e **nota mínima por base** (`rag_paths()["min_relevance"]`: demo 0.30, real 0.40). `RAG_MIN_RELEVANCE` no ambiente, se definida, vale para qualquer base. O novo modelo dá notas de cosseno mais baixas que o antigo, por isso os limiares caíram; recalibrar com `python scripts/calibrar_rag.py --golden` ao trocar de modelo ou de base.
+- **Eval** (`scripts/eval_agent.py`): hit@k/MRR por documento e por trecho (`trecho_contem`, padrão `deve_conter`) pelo mesmo caminho da produção (`buscar_relevantes`, com k e filtro). No modo agente, o relatório registra a consulta enviada à tool e se os termos esperados estavam na saída dela (separa falha de recuperação de falha do modelo).
