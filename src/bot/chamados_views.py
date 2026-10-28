@@ -61,17 +61,11 @@ GENERIC_ERROR = "Algo deu errado. Tente novamente em instantes."
 TITULO_MAX = 100
 DESCRICAO_MAX = 3000
 EMBED_DESC_MAX = 3500
-ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{0,9}-\d+$")
-AUTOCOMPLETE_TIMEOUT = 2.5
 MAX_ANEXOS = 5
 ANEXO_JIRA_MAX_BYTES = 10 * 1024 * 1024
-TIPOS = [("duvida-tecnica", "Dúvida técnica"), ("revisao-de-codigo", "Revisão de código"),
-         ("pair-programming", "Pair programming"), ("ambiente-acesso", "Ambiente/acesso"),
-         ("bug", "Bug"), ("outro", "Outro")]
-URGENCIAS = [("baixa", "Baixa"), ("normal", "Normal"), ("alta", "Alta")]
-URGENCIA_PADRAO = "normal"
-TIPO_LABEL = dict(TIPOS)
-URGENCIA_LABEL = dict(URGENCIAS)
+DESTINOS = [("backlog", "Backlog"), ("sprint", "Sprint ativa")]
+DESTINO_LABEL = dict(DESTINOS)
+MAX_PROJETOS = 25  # limite de opções de um Select do Discord
 
 CHAMADO_ACOES = ("alternar", "resolver")
 LEGADO_ACOES = ("iniciar", "pausar", "retomar")  # botões de cards antigos -> "alternar"
@@ -176,16 +170,6 @@ def thread_name(key: str, titulo: str) -> str:
     return f"{key} · {titulo}"[:100]
 
 
-def normalizar_tarefa(texto: str) -> Optional[str]:
-    """'' -> None; 'lor-123' -> 'LOR-123'; ValueError se inválida."""
-    t = (texto or "").strip().upper()
-    if not t:
-        return None
-    if not ISSUE_KEY_RE.match(t):
-        raise ValueError("Tarefa relacionada inválida. Use o formato LOR-123.")
-    return t
-
-
 def rotulo_alternar(status: str) -> str:
     return "⏸ Pausar" if status == "em_andamento" else "▶ Iniciar"
 
@@ -220,24 +204,19 @@ def format_estado(chamado: Chamado, sessao_aberta: Optional[Sessao], total_seg: 
     return linha
 
 
-def build_card_embed(*, key: str, url: Optional[str], solicitante_id: int, responsavel_id: int,
-                     descricao: str, tarefa: Optional[str], tarefa_url: Optional[str],
-                     status_text: str, status: str = "aberto",
-                     tipo: Optional[str] = None, urgencia: Optional[str] = None) -> discord.Embed:
+def build_card_embed(*, key: str, url: Optional[str], titulo: str, solicitante_id: int,
+                     responsavel_id: int, descricao: str, projeto: str, destino: str,
+                     status_text: str, status: str = "aberto") -> discord.Embed:
     """Card compacto: título, linha de contexto, descrição citada e estado."""
-    contexto = f"{mention(solicitante_id)} → {mention(responsavel_id)}"
-    if urgencia:
-        contexto += f" · Urgência {urgencia}"
-    if tarefa:
-        contexto += f" · Tarefa: [{tarefa}]({tarefa_url})" if tarefa_url else f" · Tarefa: {tarefa}"
+    contexto = f"{mention(solicitante_id)} → {mention(responsavel_id)} · Projeto {projeto} · {destino}"
     corpo = [contexto]
     resumo = cortar_palavra(descricao, DESC_CARD_MAX)
     if resumo:
         corpo.append(f"> {resumo}")
     corpo.append("")
     corpo.append(status_text)
-    titulo = f"{key} · {tipo}" if tipo else key
-    return discord.Embed(title=titulo[:256], url=url or None, description="\n".join(corpo)[:4000],
+    return discord.Embed(title=f"{key} · {titulo}"[:256], url=url or None,
+                         description="\n".join(corpo)[:4000],
                          color=COR_STATUS.get(status, COR_STATUS["aberto"]))
 
 
@@ -507,27 +486,12 @@ async def acao_resolver(store, jira_getter: Callable[[], Any], chamado_id: int, 
         _ALTERNANDO.discard(chamado_id)
 
 async def criar_chamado_jira(jira, project_key: str, titulo: str, descricao: str,
-                             responsavel, solicitante, tarefa: Optional[str],
-                             labels: Optional[list] = None, prioridade: Optional[str] = None):
-    """Cria a issue e (opcionalmente) vincula à tarefa. Falha no vínculo não desfaz nada.
-    Retorna (ChamadoIssue, aviso_vinculo|None)."""
-    issue = await asyncio.to_thread(
+                             responsavel, solicitante, labels: Optional[list] = None):
+    """Cria a issue do chamado (assignee = responsável, reporter = solicitante)."""
+    return await asyncio.to_thread(
         jira.criar_chamado, project_key, titulo, descricao,
         responsavel.jira_account_id, solicitante.jira_account_id, solicitante.jira_nome,
-        labels=labels, prioridade=prioridade)
-    aviso = None
-    if tarefa:
-        try:
-            await asyncio.to_thread(jira.vincular_issues, tarefa, issue.key)
-        except Exception as exc:
-            logger.warning("Falha ao vincular %s a %s: %s", issue.key, tarefa, exc)
-            reason = getattr(exc, "reason", None) or "erro inesperado"
-            aviso = f"⚠️ Não consegui vincular este chamado à tarefa {tarefa} no Jira ({reason})."
-    return issue, aviso
-
-
-def label_jira(tipo_slug: str) -> str:
-    return f"chamado-{tipo_slug}"
+        labels=labels)
 
 
 def cortar_palavra(texto: str, limite: int) -> str:
@@ -541,79 +505,31 @@ def cortar_palavra(texto: str, limite: int) -> str:
     return corte.rstrip(" ,.;:-") + "…"
 
 
-def titulo_jira(tipo_label: str, tarefa: Optional[str], resumo: Optional[str],
-                descricao: str) -> str:
-    if tarefa:
-        partes = [tipo_label, tarefa] + ([" ".join(resumo.split())] if resumo else [])
-        return " · ".join(partes)[:TITULO_MAX]
-    return f"{tipo_label} · {cortar_palavra(descricao, 60)}"[:TITULO_MAX]
-
-
-def nome_topico(key: str, tipo_label: str, tarefa: Optional[str], descricao: str) -> str:
-    fim = tarefa if tarefa else cortar_palavra(descricao, 50)
-    return f"{key} · {tipo_label} · {fim}"[:100]
-
-
-def texto_travado(tarefa: Optional[str], resumo: Optional[str], responsavel: str,
-                  solicitante: str) -> str:
-    quem = f"Responsável: {responsavel} · Solicitante: {solicitante}"
-    if tarefa:
-        cab = f"🔒 **Tarefa:** {tarefa}" + (f" · {' '.join(resumo.split())}" if resumo else "")
-    else:
-        cab = "🔒 **Sem tarefa relacionada** (nova demanda)"
-    return f"{cab}\n{quem}"
-
-
-def validar_pre_modal(store, solicitante_id: int, responsavel_id: int, responsavel_bot: bool,
-                      tarefa_txt: Optional[str], projeto_configurado: bool) -> Optional[str]:
-    """Validações rápidas, sem rede. Retorna a key normalizada (ou None)."""
+def validar_pre_modal(store, solicitante_id: int, responsavel_id: int,
+                      responsavel_bot: bool) -> None:
+    """Validações rápidas, sem rede."""
     if responsavel_bot:
         raise ChamadoErro("Não é possível abrir chamado para um bot.")
     if responsavel_id == solicitante_id:
         raise ChamadoErro("Não é possível abrir chamado para si mesmo.")
-    if not projeto_configurado:
-        raise ChamadoErro("Chamados não configurados: defina JIRA_CHAMADOS_PROJECT.")
     _, _, erro = verificar_vinculos(store, solicitante_id, responsavel_id)
     if erro:
         raise ChamadoErro(erro)
-    try:
-        return normalizar_tarefa(tarefa_txt or "")
-    except ValueError as e:
-        raise ChamadoErro(str(e))
 
 
-def verificar_regras_abertura(store, solicitante_id: int, responsavel_id: int, tipo: str,
-                              urgencia: str, descricao: str) -> None:
-    if tipo not in TIPO_LABEL:
-        raise ChamadoErro("Escolha o tipo de ajuda.")
-    if urgencia not in URGENCIA_LABEL:
-        raise ChamadoErro("Urgência inválida.")
+def verificar_regras_abertura(store, solicitante_id: int, responsavel_id: int, titulo: str,
+                              descricao: str, projeto: str, destino: str) -> None:
+    if not (titulo or "").strip():
+        raise ChamadoErro("O título é obrigatório.")
     if not (descricao or "").strip():
         raise ChamadoErro("A descrição é obrigatória.")
+    if not projeto:
+        raise ChamadoErro("Escolha o projeto.")
+    if destino not in DESTINO_LABEL:
+        raise ChamadoErro("Destino inválido.")
     _, _, erro = verificar_vinculos(store, solicitante_id, responsavel_id)
     if erro:
         raise ChamadoErro(erro)
-
-
-async def opcoes_tarefa(store, jira_getter: Callable[[], Any], user_id: int,
-                        current: str) -> list[tuple[str, str]]:
-    """Opções (nome, key) do autocomplete de tarefa. Qualquer falha/timeout -> []."""
-    try:
-        u = store.get_usuario(user_id)
-        if not (u and u.jira_account_id):
-            return []
-        termo = (current or "").strip()
-        tarefas = await asyncio.wait_for(
-            asyncio.to_thread(jira_getter().tarefas_abertas_do_usuario, u.jira_account_id, termo),
-            timeout=AUTOCOMPLETE_TIMEOUT)
-    except Exception:
-        return []
-    opcoes = [(f"{t.key} · {t.summary}"[:100], t.key) for t in tarefas][:25]
-    chave = termo.upper()
-    if ISSUE_KEY_RE.match(chave) and chave not in {v for _, v in opcoes}:
-        opcoes.insert(0, (chave, chave))
-        opcoes = opcoes[:25]
-    return opcoes
 
 
 @dataclass
@@ -622,37 +538,54 @@ class AberturaResultado:
     chamado: Chamado
     titulo: str
     descricao: str
-    tipo_label: str
-    urgencia_label: str
+    projeto_nome: str
+    destino_label: str
     avisos: list
 
 
-async def acao_abrir_chamado(store, jira, *, project: str, solicitante_id: int,
-                             responsavel_id: int, tipo: str, urgencia: str, descricao: str,
-                             tarefa: Optional[str],
-                             arquivos: list[tuple[str, bytes, str]]) -> AberturaResultado:
-    """Cria a issue (+ vínculo + anexos) e o registro no store; só o tópico fica de fora.
+async def _mover_para_sprint(jira, projeto: str, key: str) -> Optional[str]:
+    """Move a issue para a sprint ativa. Retorna o aviso se ela ficou no backlog."""
+    try:
+        sprint = await asyncio.to_thread(jira.sprint_ativa, projeto)
+        if sprint is None:
+            return "⚠️ O projeto não tem sprint ativa; o chamado ficou no backlog."
+        await asyncio.to_thread(jira.mover_para_sprint, sprint.id, key)
+    except Exception as exc:
+        logger.warning("Falha ao mover %s para a sprint ativa de %s: %s", key, projeto, exc)
+        reason = getattr(exc, "reason", None) or "erro inesperado"
+        return f"⚠️ Não consegui mover para a sprint ativa ({reason}); o chamado ficou no backlog."
+    return None
 
-    Tarefa inexistente aborta SEM criar nada. Falhas de vínculo/anexo viram avisos.
+
+async def acao_abrir_chamado(store, jira, *, solicitante_id: int, responsavel_id: int,
+                             titulo: str, descricao: str, projeto: str, destino: str,
+                             arquivos: list[tuple[str, bytes, str]]) -> AberturaResultado:
+    """Cria a issue (+ sprint + anexos) e o registro no store; só o tópico fica de fora.
+
+    Falhas de sprint/anexo viram avisos: a issue já criada nunca é desfeita.
     """
-    verificar_regras_abertura(store, solicitante_id, responsavel_id, tipo, urgencia, descricao)
+    verificar_regras_abertura(store, solicitante_id, responsavel_id, titulo, descricao,
+                              projeto, destino)
     sol, resp, _ = verificar_vinculos(store, solicitante_id, responsavel_id)
+    titulo = " ".join(titulo.split())[:TITULO_MAX]
     descricao = descricao.strip()
-    resumo = None
-    if tarefa:
-        t = await asyncio.to_thread(jira.obter_tarefa, tarefa)
-        if t is None:
-            raise ChamadoErro(f"Tarefa {tarefa} não encontrada no Jira.")
-        resumo = t.summary
-    tipo_label, urg_label = TIPO_LABEL[tipo], URGENCIA_LABEL[urgencia]
-    titulo = titulo_jira(tipo_label, tarefa, resumo, descricao)
-    issue, aviso_vinculo = await criar_chamado_jira(
-        jira, project, titulo, descricao, resp, sol, tarefa,
-        labels=[label_jira(tipo)], prioridade=urgencia)
+    issue = await criar_chamado_jira(jira, projeto, titulo, descricao, resp, sol,
+                                     labels=["chamado"])
+    avisos = []
+    destino_label = DESTINO_LABEL["backlog"]
+    if destino == "sprint":
+        aviso = await _mover_para_sprint(jira, projeto, issue.key)
+        if aviso:
+            avisos.append(aviso)
+        else:
+            destino_label = DESTINO_LABEL["sprint"]
+    try:
+        projeto_nome = next((p.name for p in await asyncio.to_thread(jira.listar_projetos)
+                             if p.key == projeto), projeto)
+    except Exception:
+        projeto_nome = projeto
     chamado = store.criar_chamado(
-        issue.key, solicitante_id, titulo, jira_url=issue.url, responsavel_id=responsavel_id,
-        tarefa_relacionada=tarefa, tipo=tipo_label, urgencia=urg_label)
-    avisos = [aviso_vinculo] if aviso_vinculo else []
+        issue.key, solicitante_id, titulo, jira_url=issue.url, responsavel_id=responsavel_id)
     enviar = []
     for nome, dados, ct in arquivos:
         if len(dados) > ANEXO_JIRA_MAX_BYTES:
@@ -667,7 +600,8 @@ async def acao_abrir_chamado(store, jira, *, project: str, solicitante_id: int,
             logger.warning("Falha ao anexar arquivos a %s: %s", issue.key, exc)
             reason = getattr(exc, "reason", None) or "erro inesperado"
             avisos.append(f"⚠️ Não consegui anexar os arquivos ao {issue.key} no Jira ({reason}).")
-    return AberturaResultado(issue, chamado, titulo, descricao, tipo_label, urg_label, avisos)
+    return AberturaResultado(issue, chamado, titulo, descricao, projeto_nome, destino_label,
+                             avisos)
 
 
 async def processar_cortes(
@@ -900,8 +834,17 @@ DYNAMIC_ITEMS = (ChamadoButton, SessaoButton, AvisoButton)
 
 
 def register_chamados_components(client: discord.Client) -> None:
-    """Registra os DynamicItems persistentes (chamar no setup_hook)."""
+    """Registra os DynamicItems persistentes (chamar no setup_hook) e aquece o cache de projetos."""
     client.add_dynamic_items(*DYNAMIC_ITEMS)
+    asyncio.get_running_loop().run_in_executor(None, aquecer_projetos)
+
+
+def aquecer_projetos() -> None:
+    """Carrega a lista de projetos no cache do Jira para o modal do /chamado abrir rápido."""
+    try:
+        _jira().listar_projetos()
+    except Exception as exc:
+        logger.warning("Não consegui aquecer o cache de projetos do Jira: %s", exc)
 
 
 # --------------------------------------------------------------------------
@@ -1138,34 +1081,36 @@ async def admin_remover_command(interaction: discord.Interaction, membro: discor
 # /chamado
 # --------------------------------------------------------------------------
 class ChamadoModal(discord.ui.Modal):
-    def __init__(self, responsavel: discord.Member, tarefa: Optional[str], texto: str):
+    def __init__(self, responsavel: discord.Member, projetos: list):
         super().__init__(title=f"Chamado para {responsavel.display_name}"[:45])
-        self.responsavel, self.tarefa = responsavel, tarefa
-        self.travado = discord.ui.TextDisplay(texto[:4000])
-        self.tipo = discord.ui.Select(
-            placeholder="Escolha o tipo", min_values=1, max_values=1, required=True,
-            options=[discord.SelectOption(label=lbl, value=slug) for slug, lbl in TIPOS])
-        self.urgencia = discord.ui.Select(
-            min_values=1, max_values=1, required=True,
-            options=[discord.SelectOption(label=lbl, value=slug, default=(slug == URGENCIA_PADRAO))
-                     for slug, lbl in URGENCIAS])
+        self.responsavel = responsavel
+        self.titulo = discord.ui.TextInput(required=True, max_length=TITULO_MAX,
+                                           placeholder="Resumo do que você precisa")
         self.descricao = discord.ui.TextInput(
             style=discord.TextStyle.paragraph, required=True, max_length=DESCRICAO_MAX,
             placeholder="O que você precisa e o que já tentou")
+        self.projeto = discord.ui.Select(
+            placeholder="Escolha o projeto", min_values=1, max_values=1, required=True,
+            options=[discord.SelectOption(label=p.name[:100], value=p.key)
+                     for p in projetos[:MAX_PROJETOS]])
+        self.destino = discord.ui.Select(
+            min_values=1, max_values=1, required=True,
+            options=[discord.SelectOption(label=lbl, value=slug, default=(slug == "backlog"))
+                     for slug, lbl in DESTINOS])
         self.anexos = discord.ui.FileUpload(required=False, min_values=0, max_values=MAX_ANEXOS)
-        self.add_item(self.travado)
-        self.add_item(discord.ui.Label(text="Tipo de ajuda", component=self.tipo))
-        self.add_item(discord.ui.Label(text="Urgência", component=self.urgencia))
+        self.add_item(discord.ui.Label(text="Título", component=self.titulo))
         self.add_item(discord.ui.Label(text="Descrição", component=self.descricao))
+        self.add_item(discord.ui.Label(text="Projeto", component=self.projeto))
+        self.add_item(discord.ui.Label(text="Destino", component=self.destino))
         self.add_item(discord.ui.Label(text="Anexos", description="Opcional, até 5 arquivos",
                                        component=self.anexos))
 
     async def on_submit(self, interaction: discord.Interaction):
-        tipo = self.tipo.values[0] if self.tipo.values else ""
-        urg = self.urgencia.values[0] if self.urgencia.values else URGENCIA_PADRAO
+        projeto = self.projeto.values[0] if self.projeto.values else ""
+        destino = self.destino.values[0] if self.destino.values else "backlog"
         await _seguro(interaction, abrir_chamado(
-            interaction, self.responsavel, self.tarefa, tipo, urg, str(self.descricao.value),
-            list(self.anexos.values or [])))
+            interaction, self.responsavel, str(self.titulo.value), str(self.descricao.value),
+            projeto, destino, list(self.anexos.values or [])))
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         logger.error("Erro no modal de chamado", exc_info=error)
@@ -1188,13 +1133,11 @@ async def _canal_chamados(interaction: discord.Interaction):
 
 
 async def abrir_chamado(interaction: discord.Interaction, responsavel: discord.Member,
-                        tarefa: Optional[str], tipo: str, urgencia: str, descricao: str,
+                        titulo: str, descricao: str, projeto: str, destino: str,
                         anexos: list) -> None:
-    project = settings.jira_chamados_project
-    if not project:
-        raise ChamadoErro("Chamados não configurados: defina JIRA_CHAMADOS_PROJECT.")
     store, jira = _store(), _jira()
-    verificar_regras_abertura(store, interaction.user.id, responsavel.id, tipo, urgencia, descricao)
+    verificar_regras_abertura(store, interaction.user.id, responsavel.id, titulo, descricao,
+                              projeto, destino)
     await interaction.response.defer(ephemeral=True)
 
     arquivos: list[tuple[str, bytes, str]] = []
@@ -1208,19 +1151,17 @@ async def abrir_chamado(interaction: discord.Interaction, responsavel: discord.M
             avisos_leitura.append(f"⚠️ Não consegui ler o anexo {att.filename}.")
 
     res = await acao_abrir_chamado(
-        store, jira, project=project, solicitante_id=interaction.user.id,
-        responsavel_id=responsavel.id, tipo=tipo, urgencia=urgencia, descricao=descricao,
-        tarefa=tarefa, arquivos=arquivos)
+        store, jira, solicitante_id=interaction.user.id, responsavel_id=responsavel.id,
+        titulo=titulo, descricao=descricao, projeto=projeto, destino=destino, arquivos=arquivos)
     res.avisos[:0] = avisos_leitura
     issue, chamado = res.issue, res.chamado
     try:
         canal = await _canal_chamados(interaction)
-        tarefa_url = f"{jira.base_url}/browse/{tarefa}" if tarefa else None
         embed = build_card_embed(
-            key=issue.key, url=issue.url, solicitante_id=interaction.user.id,
-            responsavel_id=responsavel.id, descricao=res.descricao, tarefa=tarefa,
-            tarefa_url=tarefa_url, status_text=status_text_for(store, chamado),
-            status=chamado.status, tipo=res.tipo_label, urgencia=res.urgencia_label)
+            key=issue.key, url=issue.url, titulo=res.titulo, solicitante_id=interaction.user.id,
+            responsavel_id=responsavel.id, descricao=res.descricao, projeto=res.projeto_nome,
+            destino=res.destino_label, status_text=status_text_for(store, chamado),
+            status=chamado.status)
         msg = await canal.send(content=mention(responsavel.id), embed=embed,
                                view=build_card_view(chamado),
                                allowed_mentions=so_usuario(responsavel.id))
@@ -1235,7 +1176,7 @@ async def abrir_chamado(interaction: discord.Interaction, responsavel: discord.M
         return
     try:
         thread = await msg.create_thread(
-            name=nome_topico(issue.key, res.tipo_label, tarefa, res.descricao),
+            name=thread_name(issue.key, res.titulo),
             auto_archive_duration=10080)
     except Exception:
         logger.exception("Card do chamado %s postado, mas falhou ao criar o tópico", issue.key)
@@ -1256,34 +1197,15 @@ async def abrir_chamado(interaction: discord.Interaction, responsavel: discord.M
     await interaction.followup.send(texto[:2000], ephemeral=True)
 
 
-async def tarefa_autocomplete(interaction: discord.Interaction,
-                              current: str) -> list[app_commands.Choice[str]]:
-    try:
-        opcoes = await opcoes_tarefa(_store(), _jira, interaction.user.id, current)
-    except Exception:
-        return []
-    return [app_commands.Choice(name=n, value=v) for n, v in opcoes]
-
-
 @app_commands.guild_only()
-@app_commands.describe(responsavel="Quem vai atender o chamado",
-                       tarefa="Tarefa do Jira relacionada (opcional; vazio = nova demanda)")
-@app_commands.autocomplete(tarefa=tarefa_autocomplete)
-async def chamado_command(interaction: discord.Interaction, responsavel: discord.Member,
-                          tarefa: Optional[str] = None) -> None:
+@app_commands.describe(responsavel="Quem vai atender o chamado")
+async def chamado_command(interaction: discord.Interaction, responsavel: discord.Member) -> None:
     async def run():
-        chave = validar_pre_modal(
-            _store(), interaction.user.id, responsavel.id, bool(responsavel.bot), tarefa,
-            bool(settings.jira_chamados_project))
-        resumo = None
-        if chave:
-            try:
-                resumo = _jira().tarefa_em_cache(chave)  # sem rede: o modal tem de abrir em 3s
-            except Exception:
-                resumo = None
-        texto = texto_travado(chave, getattr(resumo, "summary", None),
-                              responsavel.display_name, interaction.user.display_name)
-        await interaction.response.send_modal(ChamadoModal(responsavel, chave, texto))
+        validar_pre_modal(_store(), interaction.user.id, responsavel.id, bool(responsavel.bot))
+        projetos = await asyncio.to_thread(_jira().listar_projetos)  # em cache: o modal abre em 3s
+        if not projetos:
+            raise ChamadoErro("Nenhum projeto disponível no Jira.")
+        await interaction.response.send_modal(ChamadoModal(responsavel, projetos))
     await _seguro(interaction, run())
 
 
@@ -1334,6 +1256,7 @@ class CortesRunner:
     async def _tick(self):
         try:
             await processar_cortes(_store(), _jira, _agora(), self._atualizar_card)
+            await asyncio.to_thread(aquecer_projetos)  # mantém o cache (TTL 10 min) quente
         except Exception:
             logger.exception("Falha no ciclo de cortes de chamados")
 
