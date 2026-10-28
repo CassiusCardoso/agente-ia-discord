@@ -32,3 +32,6 @@ eval/reports/*.md
 
 # Índice da base fictícia (regenerado por scripts/ingerir_base.py ou no startup)
 chroma_db_demo/
+
+# Cópia preenchida do modelo de .env da VM (segredos)
+env.vm
