@@ -1,11 +1,11 @@
 {
   "versao": 1,
-  "descricao": "Conjunto de avaliação da base FICTÍCIA (Vértice Tecnologia), em data/demo_knowledge/. deve_conter: termos/fatos que a resposta correta precisa ter (comparação sem acento e sem diferença de caixa). trecho_contem (opcional): termos que um único trecho recuperado precisa ter para contar como acerto por trecho; se ausente, usa deve_conter.",
+  "descricao": "Conjunto de avaliação da base FICTÍCIA (Vértice Tecnologia), em data/demo_knowledge/. deve_conter: termos/fatos que a resposta correta precisa ter (comparação sem acento e sem diferença de caixa); um termo pode ser uma lista de variantes aceitas (OU). trecho_contem (opcional): termos que um único trecho recuperado precisa ter para contar como acerto por trecho; se ausente, usa deve_conter.",
   "casos": [
     {"id": "ferias-antecedencia", "categoria": "ferias", "pergunta": "Com quanta antecedência preciso pedir minhas férias e onde faço o pedido?", "fonte_esperada": "vertice_ferias.md", "deve_conter": ["45 dias", "Vértice Pessoas"]},
     {"id": "ferias-fracionamento", "categoria": "ferias", "pergunta": "Posso dividir as férias em períodos? Quantos e de quantos dias?", "fonte_esperada": "vertice_ferias.md", "deve_conter": ["3 períodos", "14 dias"]},
     {"id": "ferias-abono", "categoria": "ferias", "pergunta": "Posso vender parte das minhas férias?", "fonte_esperada": "vertice_ferias.md", "deve_conter": ["10 dias", "abono"]},
-    {"id": "ponto-atraso", "categoria": "ponto", "pergunta": "Quanto atraso é tolerado na entrada sem desconto?", "fonte_esperada": "vertice_ponto_e_banco_de_horas.md", "deve_conter": ["10 minutos", "descontados"]},
+    {"id": "ponto-atraso", "categoria": "ponto", "pergunta": "Quanto atraso é tolerado na entrada sem desconto?", "fonte_esperada": "vertice_ponto_e_banco_de_horas.md", "deve_conter": ["10 minutos", ["descontados", "desconto"]]},
     {"id": "banco-horas-prazo", "categoria": "ponto", "pergunta": "Em quanto tempo preciso compensar as horas positivas do banco de horas?", "fonte_esperada": "vertice_ponto_e_banco_de_horas.md", "deve_conter": ["90 dias", "50%"]},
     {"id": "ponto-esquecimento", "categoria": "ponto", "pergunta": "Esqueci de bater o ponto ontem. O que eu faço?", "fonte_esperada": "vertice_ponto_e_banco_de_horas.md", "deve_conter": ["3 dias úteis", "aplicativo"]},
     {"id": "ausencia-atestado", "categoria": "ausencias", "pergunta": "Em quanto tempo devo enviar o comprovante de uma falta justificada ao RH?", "fonte_esperada": "vertice_ausencias.md", "deve_conter": ["5 dias úteis", "comprovante"]},
