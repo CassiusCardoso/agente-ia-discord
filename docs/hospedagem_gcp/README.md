@@ -74,8 +74,9 @@ Preparar a chave:
 2. Pública (`deploy_key.pub`) em `~/.ssh/authorized_keys` do `VM_USER` na VM; privada (`deploy_key`) no secret `VM_SSH_KEY`. Apague os arquivos locais depois.
 3. `VM_USER` precisa estar no grupo docker (`sudo usermod -aG docker <usuario>`).
 4. O firewall do GCP precisa liberar a porta 22 (regra `default-allow-ssh`).
+5. O repo é privado: a VM lê o GitHub com uma deploy key só de leitura (`~/.ssh/github_repo`, apontada em `~/.ssh/config` para `github.com`; pública em Settings > Deploy keys). Teste: `git -C ~/agente fetch origin main`.
 
-**Dados:** o script monta `$DATA_DIR` (padrão `~/agente-data`) em `/data` no container, onde ficam `chamados.db` e `github.db` (padrão do app). No primeiro deploy, se esse diretório não existe, copia `/data` do container atual antes de recriá-lo. Se o `.env` define `GITHUB_DB_PATH`/`CHAMADOS_DB_PATH` fora de `/data`, ajuste o volume. A porta 8080 é publicada só em `127.0.0.1` (para o Cloudflare Tunnel no host). O índice Chroma não é persistido: é refeito na subida.
+**Dados:** o script monta `$DATA_DIR` (padrão `~/agente-data`) em `/data` no container, onde ficam `chamados.db` e `github.db` (padrão do app). No primeiro deploy, se esse diretório não existe, copia `/data` do container atual antes de recriá-lo. Se o `.env` define `GITHUB_DB_PATH`/`CHAMADOS_DB_PATH` fora de `/data`, ajuste o volume. A porta 8080 é publicada só em `127.0.0.1` (o Caddy no host faz o proxy). O índice Chroma não é persistido: é refeito na subida.
 
 **Conferir:** `docker ps` (imagem `<container>:<sha curto>`), `docker logs --tail 50 <container>`, `docker inspect -f '{{.Config.Labels.sha}}' <container>`.
 
