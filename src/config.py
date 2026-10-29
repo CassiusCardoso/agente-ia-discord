@@ -61,9 +61,7 @@ class Settings(BaseSettings):
     jira_user_email: Optional[str] = Field(default=None, alias="JIRA_USER_EMAIL")
     jira_api_token: Optional[str] = Field(default=None, alias="JIRA_API_TOKEN")
     # Chamados (issues de ajuda entre pessoas, com worklog por sessão)
-    jira_chamados_project: Optional[str] = Field(default=None, alias="JIRA_CHAMADOS_PROJECT")
     jira_chamados_issue_type: Optional[str] = Field(default=None, alias="JIRA_CHAMADOS_ISSUE_TYPE")
-    jira_chamados_link_type: str = Field(default="Relates", alias="JIRA_CHAMADOS_LINK_TYPE")
 
     # GitHub Tracker (dashboard ao vivo + /github no Discord)
     github_owner: Optional[str] = Field(default=None, alias="GITHUB_OWNER")

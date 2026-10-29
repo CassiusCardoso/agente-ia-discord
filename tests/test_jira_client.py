@@ -79,7 +79,7 @@ def test_sprint_ativa_escolhe_active_e_parseia():
     ]}
     c, s = _client(_resp(200, payload))
     sp = c.sprint_ativa("HOR")
-    assert sp.name == "Sprint 2"
+    assert sp.name == "Sprint 2" and sp.id == 2
     assert sp.start.tzinfo is not None and sp.start.day == 1
     assert sp.end.day == 15
     assert [i.key for i in sp.issues] == ["HOR-1", "HOR-2", "HOR-3"]

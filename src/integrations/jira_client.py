@@ -38,31 +38,13 @@ _PROJECT_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{0,9}$")
 _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]{0,9}-\d+$")
 ISSUE_TYPES_TTL = 600.0
 SUMMARY_MAX = 255
-TAREFAS_TTL = 60.0
-TAREFAS_TIMEOUT = 2.5  # autocomplete do Discord exige resposta em <3s
-TAREFAS_MAX = 100
-PRIORIDADES_TTL = 600.0
 ANEXO_TIMEOUT = 30
-_ACCOUNT_ID_RE = re.compile(r"^[A-Za-z0-9:_\-]{1,128}$")
-_NAO_ENCONTRADA = "Tarefa não encontrada no Jira."
-_CAMPOS_OPCIONAIS = ("reporter", "priority", "labels")
-_PRIORIDADES_NOMES = {
-    "alta": ("high", "alta"),
-    "normal": ("medium", "média", "media"),
-    "baixa": ("low", "baixa"),
-}
+_CAMPOS_OPCIONAIS = ("reporter", "labels")
 
 
 @dataclass(frozen=True)
 class ChamadoIssue:
     key: str
-    url: str
-
-
-@dataclass(frozen=True)
-class TarefaResumo:
-    key: str
-    summary: str
     url: str
 
 
@@ -139,6 +121,7 @@ class SprintInfo:
     start: Optional[datetime]
     end: Optional[datetime]
     issues: list[JiraIssue]
+    id: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -370,6 +353,7 @@ class JiraClient:
             start=_parse_dt(active.get("startDate")),
             end=_parse_dt(active.get("endDate")),
             issues=[self._to_issue(r) for r in members],
+            id=active.get("id"),
         )
 
     def backlog(self, project_key: str) -> BacklogResult:
@@ -432,12 +416,10 @@ class JiraClient:
         solicitante_account_id: Optional[str] = None,
         solicitante_nome: Optional[str] = None,
         labels: Optional[list[str]] = None,
-        prioridade: Optional[str] = None,
     ) -> ChamadoIssue:
         """Cria a issue do chamado.
 
-        `prioridade` é "baixa" | "normal" | "alta" (mapeada para a prioridade do projeto
-        por nome; ignorada se não existir). Se o Jira recusar `reporter`, `priority` ou
+        Sem prioridade (vale o padrão do projeto). Se o Jira recusar `reporter` ou
         `labels` (campos ausentes da tela em projetos team-managed), refaz UMA vez sem os
         recusados e registra as informações perdidas no topo da descrição.
         """
@@ -447,15 +429,11 @@ class JiraClient:
         resumo = " ".join((titulo or "").split())[:SUMMARY_MAX] or "Chamado"
         tipo_id = self._resolver_tipo_issue(key)
         labels_ok = _sanitizar_labels(labels)
-        prio_id = self._resolver_prioridade(prioridade)
-        prio_txt = (prioridade or "").strip().capitalize()
 
         def _montar(removidos: frozenset) -> dict:
             perdidas: list[str] = []
             if "reporter" in removidos and solicitante_nome:
                 perdidas.append(f"Solicitante: {solicitante_nome}")
-            if "priority" in removidos and prio_txt:
-                perdidas.append(f"Urgência: {prio_txt}")
             if "labels" in removidos and labels_ok:
                 perdidas.append(f"Etiquetas: {', '.join(labels_ok)}")
             texto = "\n".join(perdidas + [descricao or ""]) if perdidas else (descricao or "")
@@ -468,8 +446,6 @@ class JiraClient:
             }
             if solicitante_account_id and "reporter" not in removidos:
                 fields["reporter"] = {"accountId": solicitante_account_id}
-            if prio_id and "priority" not in removidos:
-                fields["priority"] = {"id": prio_id}
             if labels_ok and "labels" not in removidos:
                 fields["labels"] = labels_ok
             return {"fields": fields}
@@ -495,99 +471,6 @@ class JiraClient:
             raise JiraError("Jira indisponível no momento.")
         return ChamadoIssue(key=novo, url=f"{self.base_url}/browse/{novo}")
 
-    def _resolver_prioridade(self, prioridade: Optional[str]) -> Optional[str]:
-        """Id da prioridade do Jira para "baixa"|"normal"|"alta" (None se não achar)."""
-        nomes = _PRIORIDADES_NOMES.get((prioridade or "").strip().casefold())
-        if not nomes:
-            return None
-        lista = self._cache_get("prioridades", PRIORIDADES_TTL)
-        if lista is None:
-            try:
-                data = self._request(
-                    "GET", "/rest/api/3/priority", "jira_prioridades", ok=(200,)
-                )
-            except JiraError:
-                logger.warning("Jira: não foi possível listar prioridades; ignorando.")
-                return None
-            lista = [
-                (str(p.get("id")), (p.get("name") or "").strip().casefold())
-                for p in (data if isinstance(data, list) else [])
-                if p.get("id") is not None
-            ]
-            self._cache_set("prioridades", lista)
-        for pid, nome in lista:
-            if nome in nomes:
-                return pid
-        return None
-
-    def obter_tarefa(self, key: str) -> Optional[TarefaResumo]:
-        """Busca a tarefa pela chave (qualquer pessoa/projeto). None se não existir."""
-        key = self._validar_issue_key(key)
-        try:
-            data = self._request(
-                "GET", f"/rest/api/3/issue/{key}", "jira_obter_tarefa",
-                params={"fields": "summary"}, ok=(200,),
-                errors={400: _NAO_ENCONTRADA, 404: _NAO_ENCONTRADA},
-            )
-        except JiraError as e:
-            if e.reason == _NAO_ENCONTRADA:
-                return None
-            raise
-        return TarefaResumo(
-            key=data.get("key") or key,
-            summary=(data.get("fields") or {}).get("summary") or "",
-            url=f"{self.base_url}/browse/{key}",
-        )
-
-    def tarefas_abertas_do_usuario(
-        self, account_id: str, termo: str = "", limite: int = 25
-    ) -> list[TarefaResumo]:
-        """Tarefas não concluídas do usuário (mais recentes primeiro), para autocomplete.
-
-        A busca no Jira é cacheada por 60s e usa timeout curto; `termo` filtra
-        localmente (sem acento, sem caixa) por chave e título — nunca entra na JQL.
-        """
-        if not isinstance(account_id, str) or not _ACCOUNT_ID_RE.match(account_id):
-            raise JiraError("Usuário inválido.")
-        cache_key = f"tarefas:{account_id}"
-        tarefas = self._cache_get(cache_key, TAREFAS_TTL)
-        if tarefas is None:
-            data = self._request(
-                "GET", "/rest/api/3/search/jql", "jira_tarefas_abertas",
-                params={
-                    "jql": f'assignee = "{account_id}" AND statusCategory != Done '
-                           "ORDER BY updated DESC",
-                    "fields": "summary",
-                    "maxResults": TAREFAS_MAX,
-                },
-                ok=(200,), timeout=TAREFAS_TIMEOUT,
-            )
-            tarefas = [
-                TarefaResumo(
-                    key=i["key"],
-                    summary=(i.get("fields") or {}).get("summary") or "",
-                    url=f"{self.base_url}/browse/{i['key']}",
-                )
-                for i in (data.get("issues") or [])
-                if i.get("key")
-            ]
-            self._cache_set(cache_key, tarefas)
-        alvo = _normalizar((termo or "").strip())
-        if alvo:
-            tarefas = [t for t in tarefas if alvo in _normalizar(f"{t.key} {t.summary}")]
-        return list(tarefas[: max(0, limite)])
-
-    def tarefa_em_cache(self, key: str) -> Optional[TarefaResumo]:
-        """Procura a chave nas listas de tarefas já cacheadas. Sem rede (ignora o TTL:
-        título defasado é inofensivo e o formulário precisa abrir instantaneamente)."""
-        with self._lock:
-            listas = [v for k, (_, v) in self._cache.items() if k.startswith("tarefas:")]
-        for lista in listas:
-            for t in lista:
-                if t.key == key:
-                    return t
-        return None
-
     def anexar(self, key: str, arquivos: list[tuple[str, bytes, str]]) -> int:
         """Anexa arquivos `(nome, conteúdo, content_type)` à issue. Retorna quantos anexou."""
         key = self._validar_issue_key(key)
@@ -611,20 +494,14 @@ class JiraClient:
             raise JiraError("Não consegui anexar os arquivos no Jira.", detail=e.detail)
         return len(data) if isinstance(data, list) else len(partes)
 
-    def vincular_issues(self, origem_key: str, chamado_key: str) -> None:
-        """Liga o chamado à tarefa onde a ajuda é dada (tipo de link configurável)."""
-        origem = self._validar_issue_key(origem_key)
-        chamado = self._validar_issue_key(chamado_key)
-        if self.obter_tarefa(origem) is None:
-            raise JiraError("Tarefa relacionada não encontrada no Jira.")
+    def mover_para_sprint(self, sprint_id: int, issue_key: str) -> None:
+        """Move a issue para a sprint (API Agile do Jira Software)."""
+        key = self._validar_issue_key(issue_key)
+        if not isinstance(sprint_id, int) or sprint_id <= 0:
+            raise JiraError("Sprint inválida.")
         self._request(
-            "POST", "/rest/api/3/issueLink", "jira_vincular_issues",
-            json={
-                "type": {"name": settings.jira_chamados_link_type or "Relates"},
-                "inwardIssue": {"key": origem},
-                "outwardIssue": {"key": chamado},
-            },
-            ok=(200, 201),  # o Jira Cloud costuma responder 200
+            "POST", f"/rest/agile/1.0/sprint/{sprint_id}/issue", "jira_mover_sprint",
+            json={"issues": [key]},
         )
 
     def transicionar(self, key: str, categoria: StatusCategory) -> None:
