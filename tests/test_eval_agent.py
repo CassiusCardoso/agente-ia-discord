@@ -65,6 +65,32 @@ def test_cites_source():
     assert not ev.cites_source("sem fonte", "solicitacao_ferias.md")
 
 
+def test_cites_source_aceita_titulo_do_documento(tmp_path):
+    (tmp_path / "vertice_ponto.md").write_text(
+        "# Ponto e Banco de Horas - Vértice Tecnologia\n\ntexto", encoding="utf-8")
+    resposta = "Fonte: Política de Ponto e Banco de Horas da Vértice Tecnologia"
+    assert ev.cites_source(resposta, "vertice_ponto.md", tmp_path)
+    assert ev.cites_source("Fonte: Ponto e Banco de Horas - Vértice Tecnologia", "vertice_ponto.md", tmp_path)
+    assert not ev.cites_source(resposta, "vertice_ponto.md")  # sem a pasta, só o nome do arquivo
+    assert not ev.cites_source("Fonte: Código de Conduta", "vertice_ponto.md", tmp_path)
+
+
+def test_coverage_aceita_variantes_em_lista():
+    cov, missing = ev.coverage("sem que haja desconto", ["desconto", ["descontados", "desconto"]])
+    assert cov == 1.0 and missing == []
+    cov, missing = ev.coverage("nada", ["x", ["descontados", "desconto"]])
+    assert cov == 0.0 and missing == ["x", "descontados / desconto"]
+
+
+def test_validate_golden_aceita_termo_com_variantes(tmp_path):
+    (tmp_path / "a.md").write_text("x", encoding="utf-8")
+    base = {"id": "d", "pergunta": "p", "fonte_esperada": "a.md", "categoria": "c"}
+    assert ev.validate_golden([{**base, "deve_conter": ["a", ["b", "c"]]}], tmp_path) == []
+    assert ev.validate_golden([{**base, "deve_conter": ["a", []]}], tmp_path)
+    assert ev.validate_golden([{**base, "deve_conter": ["a", ["b", ""]]}], tmp_path)
+    assert ev.validate_golden([{**base, "deve_conter": ["a", 3]}], tmp_path)
+
+
 def _doc(source):
     return SimpleNamespace(metadata={"source": source})
 
