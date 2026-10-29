@@ -17,7 +17,6 @@ TIPOS = {"issueTypes": [
 @pytest.fixture(autouse=True)
 def _cfg(monkeypatch):
     monkeypatch.setattr(settings, "jira_chamados_issue_type", None)
-    monkeypatch.setattr(settings, "jira_chamados_link_type", "Relates")
 
 
 def test_criar_chamado_primeiro_nao_subtask_e_url():
@@ -70,31 +69,6 @@ def test_criar_chamado_projeto_invalido():
         c.criar_chamado("x; DROP", "t", "d", "j")
 
 
-def test_vincular_issues_ok_e_origem_inexistente():
-    c, s = _client(get=[_resp(200, {})], post=[_resp(201)])
-    c.vincular_issues("LOR-123", "CH-1")
-    body = s.post.call_args.kwargs["json"]
-    assert body["type"] == {"name": "Relates"}
-    assert body["inwardIssue"] == {"key": "LOR-123"}
-
-    c, s = _client(get=[_resp(404)])
-    with pytest.raises(JiraError) as e:
-        c.vincular_issues("LOR-999", "CH-1")
-    assert e.value.reason == "Tarefa relacionada não encontrada no Jira."
-    s.post.assert_not_called()
-
-
-def test_vincular_issues_aceita_200():
-    c, s = _client(get=[_resp(200, {})], post=[_resp(200)])
-    c.vincular_issues("LOR-123", "CH-1")
-    assert s.post.call_count == 1
-
-
-def test_vincular_issues_chave_invalida():
-    c, _ = _client()
-    with pytest.raises(JiraError) as e:
-        c.vincular_issues("lor-1", "CH-1")
-    assert e.value.reason == "Tarefa inválida."
 
 
 def _status(cat):

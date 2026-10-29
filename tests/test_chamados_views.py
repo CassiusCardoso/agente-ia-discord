@@ -7,7 +7,7 @@ import pytest
 
 from src.bot import chamados_views as cv
 from src.integrations.chamados.store import ChamadosStore
-from src.integrations.jira_client import JiraError, TarefaResumo
+from src.integrations.jira_client import JiraError, JiraProject, SprintInfo
 
 UTC = timezone.utc
 
@@ -34,32 +34,27 @@ class FakeJira:
 class FakeChamadosJira:
     base_url = "http://j"
 
-    def __init__(self, tarefas=None, existentes=("LOR-123",)):
-        self.tarefas = tarefas or []
-        self.existentes = set(existentes)
+    def __init__(self, sprint=SprintInfo("Sprint 1", None, None, [], id=42)):
+        self.sprint = sprint
         self.calls = []
-        self.fail_link = False
         self.fail_attach = False
+        self.fail_mover = False
         self.key = "CH-7"
 
-    def tarefas_abertas_do_usuario(self, account_id, termo="", limite=25):
-        self.calls.append(("abertas", account_id, termo))
-        return [t for t in self.tarefas if termo.lower() in f"{t.key} {t.summary}".lower()]
+    def listar_projetos(self):
+        return [JiraProject("LOR", "Lab Um"), JiraProject("HOR", "Horas")]
 
-    def obter_tarefa(self, key):
-        self.calls.append(("obter", key))
-        if key in self.existentes:
-            return TarefaResumo(key, "Corrigir login", f"http://j/browse/{key}")
-        return None
-
-    def criar_chamado(self, project, titulo, descricao, resp, sol, sol_nome, labels=None,
-                      prioridade=None):
-        self.calls.append(("criar", project, titulo, labels, prioridade))
+    def criar_chamado(self, project, titulo, descricao, resp, sol, sol_nome, labels=None):
+        self.calls.append(("criar", project, titulo, labels))
         return MagicMock(key=self.key, url=f"http://j/browse/{self.key}")
 
-    def vincular_issues(self, a, b):
-        self.calls.append(("vincular", a, b))
-        if self.fail_link:
+    def sprint_ativa(self, project):
+        self.calls.append(("sprint_ativa", project))
+        return self.sprint
+
+    def mover_para_sprint(self, sprint_id, key):
+        self.calls.append(("mover", sprint_id, key))
+        if self.fail_mover:
             raise JiraError("Sem permissão.")
 
     def anexar(self, key, arquivos):
@@ -113,21 +108,19 @@ def test_format_estado(env):
 
 
 def test_card_embed_compacto_e_cores():
-    e = cv.build_card_embed(key="CH-7", url="http://j/CH-7", solicitante_id=1, responsavel_id=2,
-                            descricao="x " * 400, tarefa="LOR-2", tarefa_url="http://j/browse/LOR-2",
-                            status_text="🆕 Aberto", tipo="Ambiente/acesso", urgencia="Normal")
-    assert e.title == "CH-7 · Ambiente/acesso" and e.url == "http://j/CH-7"
+    e = cv.build_card_embed(key="CH-7", url="http://j/CH-7", titulo="Ajuda no deploy",
+                            solicitante_id=1, responsavel_id=2, descricao="x " * 400,
+                            projeto="Lab Um", destino="Sprint ativa",
+                            status_text="🆕 Aberto")
+    assert e.title == "CH-7 · Ajuda no deploy" and e.url == "http://j/CH-7"
     l1, quote, vazio, estado = e.description.split("\n")
-    assert l1 == "<@1> → <@2> · Urgência Normal · Tarefa: [LOR-2](http://j/browse/LOR-2)"
+    assert l1 == "<@1> → <@2> · Projeto Lab Um · Sprint ativa"
     assert quote.startswith("> x x") and quote.endswith("…") and len(quote) <= 305
     assert vazio == "" and estado == "🆕 Aberto" and not e.fields
     assert e.colour.value == 0x2563EB
     cv.atualizar_embed_card(e, "✅ Resolvido por <@2>", "resolvido")
     assert e.description.endswith("\n\n✅ Resolvido por <@2>") and e.colour.value == 0x16A34A
-    assert e.description.count("Urgência") == 1
-    sem = cv.build_card_embed(key="CH-7", url=None, solicitante_id=1, responsavel_id=2,
-                              descricao="d", tarefa=None, tarefa_url=None, status_text="s")
-    assert sem.title == "CH-7" and "Tarefa" not in sem.description
+    assert "Urgência" not in e.description and "Tarefa" not in e.description
 
 
 def test_atualizar_embed_card_antigo_usa_campo_status():
@@ -149,13 +142,6 @@ def test_format_resolvido_so_menciona_o_solicitante(env):
 def test_thread_name_limita_100():
     assert len(cv.thread_name("CH-1", "x" * 300)) == 100
     assert cv.thread_name("CH-1", "a\n b").startswith("CH-1 · a b")
-
-
-def test_normalizar_tarefa():
-    assert cv.normalizar_tarefa(" lor-123 ") == "LOR-123"
-    assert cv.normalizar_tarefa("  ") is None
-    with pytest.raises(ValueError):
-        cv.normalizar_tarefa("123")
 
 
 def test_verificar_vinculos(env):
@@ -220,16 +206,14 @@ def test_resolver_clique_duplo_transiciona_uma_vez(env):
     assert chamadas == ["CH-1"]
 
 
-def test_criar_chamado_jira_falha_no_vinculo_nao_desfaz():
+def test_criar_chamado_jira_cria_so_com_label():
     jira = MagicMock()
     jira.criar_chamado.return_value = MagicMock(key="CH-9", url="http://j/CH-9")
-    jira.vincular_issues.side_effect = JiraError("Tarefa não encontrada.")
     sol = MagicMock(jira_account_id="a", jira_nome="N")
     resp = MagicMock(jira_account_id="b")
-    issue, aviso = run(cv.criar_chamado_jira(jira, "CH", "t", "d", resp, sol, "LOR-1"))
-    assert issue.key == "CH-9" and "LOR-1" in aviso and "Tarefa não encontrada" in aviso
-    jira.criar_chamado.assert_called_once_with("CH", "t", "d", "b", "a", "N", labels=None,
-                                               prioridade=None)
+    issue = run(cv.criar_chamado_jira(jira, "CH", "t", "d", resp, sol, labels=["chamado"]))
+    assert issue.key == "CH-9"
+    jira.criar_chamado.assert_called_once_with("CH", "t", "d", "b", "a", "N", labels=["chamado"])
 
 
 # ---- localizar o card ---------------------------------------------------------------
@@ -281,7 +265,10 @@ def test_refresh_panel_edita_card_novo(env, monkeypatch):
     store, _, c = env
     monkeypatch.setattr(cv, "_store", lambda: store)
     c = store.vincular_thread(c.id, 900, 900)
-    msg = MagicMock(embeds=[card_embed("⏸ Pausado · Registrado: 3min")])
+    embed = cv.build_card_embed(key="CH-1", url=None, titulo="t", solicitante_id=1, responsavel_id=2,
+                                descricao="d", projeto="P", destino="Backlog",
+                                status_text="🆕 Aberto")
+    msg = MagicMock(embeds=[embed])
     msg.edit = AsyncMock()
     pai = MagicMock()
     pai.fetch_message = AsyncMock(return_value=msg)
@@ -311,8 +298,8 @@ def fake_interaction(uid, embed=None):
 
 
 def card_embed(status_text="🆕 Aberto"):
-    return cv.build_card_embed(key="CH-1", url=None, solicitante_id=1, responsavel_id=2,
-                               descricao="d", tarefa=None, tarefa_url=None,
+    return cv.build_card_embed(key="CH-1", url=None, titulo="t", solicitante_id=1, responsavel_id=2,
+                               descricao="d", projeto="P", destino="Backlog",
                                status_text=status_text)
 
 
@@ -436,91 +423,16 @@ def test_is_chamado_thread_tolera_falha_do_store(monkeypatch):
 
 
 # ---- /chamado: autocomplete, textos, títulos ---------------------------------
-def T(key, summary="Algo"):
-    return TarefaResumo(key, summary, f"http://j/browse/{key}")
-
-
-def test_autocomplete_nao_cadastrado_retorna_vazio(env):
-    store, _, _ = env
-    jira = FakeChamadosJira([T("LOR-1")])
-    assert run(cv.opcoes_tarefa(store, lambda: jira, 99, "")) == []
-    assert jira.calls == []
-
-
-def test_autocomplete_filtra_e_trunca(env):
-    store, _, _ = env
-    jira = FakeChamadosJira([T("LOR-1", "Login"), T("LOR-2", "x" * 200)])
-    assert run(cv.opcoes_tarefa(store, lambda: jira, 1, "login")) == [("LOR-1 · Login", "LOR-1")]
-    ops = run(cv.opcoes_tarefa(store, lambda: jira, 1, ""))
-    assert len(ops) == 2 and len(ops[1][0]) == 100 and ops[1][1] == "LOR-2"
-    assert ("abertas", "acc1", "login") in jira.calls
-
-
-def test_autocomplete_erro_e_timeout_retornam_vazio(env, monkeypatch):
-    store, _, _ = env
-
-    class Boom:
-        def tarefas_abertas_do_usuario(self, *a, **k):
-            raise JiraError("fora")
-
-    assert run(cv.opcoes_tarefa(store, lambda: Boom(), 1, "")) == []
-
-    class Lento:
-        def tarefas_abertas_do_usuario(self, *a, **k):
-            import time
-            time.sleep(0.3)
-            return [T("LOR-1")]
-
-    monkeypatch.setattr(cv, "AUTOCOMPLETE_TIMEOUT", 0.05)
-    assert run(cv.opcoes_tarefa(store, lambda: Lento(), 1, "")) == []
-
-
-def test_autocomplete_inclui_key_digitada_primeiro(env):
-    store, _, _ = env
-    jira = FakeChamadosJira([T("LOR-1")])
-    ops = run(cv.opcoes_tarefa(store, lambda: jira, 1, "xyz-99"))
-    assert ops[0] == ("XYZ-99", "XYZ-99")
-    ops = run(cv.opcoes_tarefa(store, lambda: FakeChamadosJira([T("LOR-1")]), 1, "lor-1"))
-    assert [v for _, v in ops] == ["LOR-1"]  # já na lista: não duplica
-    assert run(cv.opcoes_tarefa(store, lambda: jira, 1, "login")) == []  # texto comum não vira key
-
-
-def test_texto_travado():
-    com = cv.texto_travado("LOR-123", "Corrigir login", "Joyce", "Natália")
-    assert com == "🔒 **Tarefa:** LOR-123 · Corrigir login\nResponsável: Joyce · Solicitante: Natália"
-    assert cv.texto_travado("LOR-123", None, "J", "N").startswith("🔒 **Tarefa:** LOR-123\n")
-    sem = cv.texto_travado(None, None, "J", "N")
-    assert "Sem tarefa relacionada" in sem and "nova demanda" in sem and "Responsável: J" in sem
-
-
-def test_titulos_e_nomes_com_e_sem_tarefa():
-    assert cv.titulo_jira("Bug", "LOR-1", "Login quebra", "desc") == "Bug · LOR-1 · Login quebra"
-    longa = "palavra " * 30
-    t = cv.titulo_jira("Bug", None, None, longa)
-    assert t.startswith("Bug · palavra") and t.endswith("…") and len(t) <= 100
-    assert cv.nome_topico("CH-7", "Bug", "LOR-1", "desc") == "CH-7 · Bug · LOR-1"
-    n = cv.nome_topico("CH-7", "Bug", None, longa)
-    assert n.startswith("CH-7 · Bug · palavra") and len(n) <= 100
-    assert len(cv.nome_topico("CH-7", "Bug", None, "x" * 500)) <= 100
-
-
 def test_cortar_palavra():
     assert cv.cortar_palavra("a  b\nc", 10) == "a b c"
     assert cv.cortar_palavra("aaaa bbbb cccc", 9) == "aaaa bbbb…"
     assert cv.cortar_palavra("aaaa bbbb cccc", 6) == "aaaa…"
 
 
-def test_label_jira():
-    assert cv.label_jira("revisao-de-codigo") == "chamado-revisao-de-codigo"
-    assert all(" " not in cv.label_jira(s) for s, _ in cv.TIPOS)
-
-
 def test_validar_pre_modal(env):
     store, _, _ = env
-    assert cv.validar_pre_modal(store, 1, 2, False, " lor-9 ", True) == "LOR-9"
-    assert cv.validar_pre_modal(store, 1, 2, False, None, True) is None
-    for args in [(1, 2, True, None, True), (1, 1, False, None, True), (1, 2, False, None, False),
-                 (1, 99, False, None, True), (1, 2, False, "abc", True)]:
+    cv.validar_pre_modal(store, 1, 2, False)
+    for args in [(1, 2, True), (1, 1, False), (1, 99, False)]:
         with pytest.raises(cv.ChamadoErro):
             cv.validar_pre_modal(store, *args)
 
@@ -575,56 +487,53 @@ def test_registro_dos_comandos():
     assert cmds["chamados-admin"].default_permissions.administrator
     cadastrar = next(c for c in cmds["chamados-admin"].commands if c.name == "cadastrar")
     assert [p.name for p in cadastrar.parameters] == ["membro", "email"]
-    param = next(p for p in cmds["chamado"].parameters if p.name == "tarefa")
-    assert not param.required and param.autocomplete
+    assert [p.name for p in cmds["chamado"].parameters] == ["responsavel"]
 
 
 # ---- abertura do chamado --------------------------------------------------------
 def abrir(store, jira, **kw):
-    base = dict(project="CH", solicitante_id=1, responsavel_id=2, tipo="bug", urgencia="alta",
-                descricao="  Não consigo logar  ", tarefa="LOR-123", arquivos=[])
+    base = dict(solicitante_id=1, responsavel_id=2, titulo="  Login  quebrado ",
+                descricao="  Não consigo logar  ", projeto="LOR", destino="backlog", arquivos=[])
     base.update(kw)
     return run(cv.acao_abrir_chamado(store, jira, **base))
 
 
-def test_abrir_com_tarefa_passa_labels_prioridade_e_vincula(env):
+def test_abrir_backlog_cria_no_projeto_com_label_e_nao_chama_sprint(env):
     store, _, _ = env
     jira = FakeChamadosJira()
     r = abrir(store, jira)
-    criar = next(c for c in jira.calls if c[0] == "criar")
-    assert criar[2] == "Bug · LOR-123 · Corrigir login"
-    assert criar[3] == ["chamado-bug"] and criar[4] == "alta"
-    assert ("vincular", "LOR-123", "CH-7") in jira.calls
-    assert r.avisos == [] and r.descricao == "Não consigo logar"
+    assert ("criar", "LOR", "Login quebrado", ["chamado"]) in jira.calls
+    assert not any(c[0] in ("sprint_ativa", "mover") for c in jira.calls)
+    assert r.avisos == [] and r.descricao == "Não consigo logar" and r.titulo == "Login quebrado"
+    assert (r.projeto_nome, r.destino_label) == ("Lab Um", "Backlog")
     c = store.get_chamado(r.chamado.id)
-    assert (c.tipo, c.urgencia, c.tarefa_relacionada) == ("Bug", "Alta", "LOR-123")
+    assert (c.titulo, c.tipo, c.urgencia, c.tarefa_relacionada) == ("Login quebrado", None, None, None)
 
 
-def test_abrir_sem_tarefa_nao_consulta_nem_vincula(env):
+def test_abrir_sprint_ativa_move_a_issue(env):
     store, _, _ = env
     jira = FakeChamadosJira()
-    r = abrir(store, jira, tarefa=None, tipo="outro", urgencia="normal")
-    assert not any(c[0] in ("obter", "vincular") for c in jira.calls)
-    assert r.titulo == "Outro · Não consigo logar"
-    assert next(c for c in jira.calls if c[0] == "criar")[4] == "normal"
+    r = abrir(store, jira, destino="sprint")
+    assert ("sprint_ativa", "LOR") in jira.calls and ("mover", 42, "CH-7") in jira.calls
+    assert r.avisos == [] and r.destino_label == "Sprint ativa"
 
 
-def test_tarefa_inexistente_nao_cria_nada(env):
+def test_abrir_sprint_sem_sprint_ativa_fica_no_backlog_com_aviso(env):
     store, _, _ = env
-    jira = FakeChamadosJira(existentes=())
-    with pytest.raises(cv.ChamadoErro) as e:
-        abrir(store, jira, tarefa="LOR-999")
-    assert e.value.msg == "Tarefa LOR-999 não encontrada no Jira."
-    assert [c[0] for c in jira.calls] == ["obter"]
-    assert store.get_chamado(2) is None  # só existe o chamado do fixture
+    jira = FakeChamadosJira(sprint=None)
+    r = abrir(store, jira, destino="sprint")
+    assert r.chamado is not None and not any(c[0] == "mover" for c in jira.calls)
+    assert r.avisos[0].startswith("⚠️") and "sprint" in r.avisos[0].lower()
+    assert r.destino_label == "Backlog"
 
 
-def test_falha_no_vinculo_nao_desfaz(env):
+def test_abrir_sprint_falha_ao_mover_fica_no_backlog_com_aviso(env):
     store, _, _ = env
     jira = FakeChamadosJira()
-    jira.fail_link = True
-    r = abrir(store, jira)
-    assert r.chamado.jira_key == "CH-7" and "LOR-123" in r.avisos[0] and "Sem permissão" in r.avisos[0]
+    jira.fail_mover = True
+    r = abrir(store, jira, destino="sprint")
+    assert r.chamado.jira_key == "CH-7" and r.avisos[0].startswith("⚠️")
+    assert r.destino_label == "Backlog"
 
 
 def test_anexos_vao_ao_jira_falha_avisa_e_grandes_sao_ignorados(env):
@@ -641,8 +550,8 @@ def test_anexos_vao_ao_jira_falha_avisa_e_grandes_sao_ignorados(env):
     assert r2.chamado is not None and "anexar" in r2.avisos[0] and "Jira fora do ar" in r2.avisos[0]
 
 
-@pytest.mark.parametrize("kw", [dict(tipo="x"), dict(urgencia="x"), dict(descricao="   "),
-                                dict(responsavel_id=99)])
+@pytest.mark.parametrize("kw", [dict(titulo="   "), dict(descricao="   "), dict(projeto=""),
+                                dict(destino="x"), dict(responsavel_id=99)])
 def test_abrir_valida_entradas(env, kw):
     store, _, _ = env
     jira = FakeChamadosJira()
@@ -651,20 +560,32 @@ def test_abrir_valida_entradas(env, kw):
     assert jira.calls == []
 
 
-def test_card_mostra_tipo_e_urgencia_no_titulo_e_na_linha():
-    e = cv.build_card_embed(key="CH-1", url=None, solicitante_id=1, responsavel_id=2,
-                            descricao="d", tarefa=None, tarefa_url=None, status_text="s",
-                            tipo="Bug", urgencia="Alta")
-    assert e.title == "CH-1 · Bug" and "Urgência Alta" in e.description
-
-
-
-def test_modal_constroi_com_componentes_corretos():
+def test_modal_tem_os_5_campos_e_destino_padrao_backlog():
     async def build():
-        return cv.ChamadoModal(MagicMock(display_name="Joyce"), "LOR-123", "🔒 texto")
+        return cv.ChamadoModal(MagicMock(display_name="Joyce"),
+                               [JiraProject("LOR", "Lab Um"), JiraProject("HOR", "Horas")])
     m = run(build())
     assert len(m.children) == 5 and m.title == "Chamado para Joyce"
-    assert [o.value for o in m.tipo.options] == [s for s, _ in cv.TIPOS]
-    assert [o.value for o in m.urgencia.options if o.default] == ["normal"]
+    assert m.titulo.required and m.titulo.max_length == cv.TITULO_MAX
     assert m.descricao.required and not m.anexos.required and m.anexos.max_values == 5
+    assert [(o.label, o.value) for o in m.projeto.options] == [("Lab Um", "LOR"), ("Horas", "HOR")]
+    assert m.projeto.required and not any(o.default for o in m.projeto.options)
+    assert [o.value for o in m.destino.options] == ["backlog", "sprint"]
+    assert [o.value for o in m.destino.options if o.default] == ["backlog"]
     assert m.to_components()
+
+
+def test_modal_limita_a_25_projetos():
+    async def build():
+        return cv.ChamadoModal(MagicMock(display_name="J"),
+                               [JiraProject(f"P{i}", f"Proj {i}") for i in range(30)])
+    assert len(run(build()).projeto.options) == 25
+
+
+def test_aquecer_projetos_chama_listar_e_tolera_falha(monkeypatch):
+    jira = MagicMock()
+    monkeypatch.setattr(cv, "_jira", lambda: jira)
+    cv.aquecer_projetos()
+    jira.listar_projetos.assert_called_once()
+    jira.listar_projetos.side_effect = JiraError("fora")
+    cv.aquecer_projetos()  # não levanta

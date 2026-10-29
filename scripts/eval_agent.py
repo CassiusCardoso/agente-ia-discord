@@ -97,12 +97,24 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", no_accents.lower()).strip()
 
 
-def coverage(text: str, terms: Sequence[str]) -> Tuple[float, List[str]]:
-    """Fração de termos presentes em `text` (match normalizado) e lista dos que faltaram."""
+def _variantes(term: Any) -> List[str]:
+    """Um termo é uma string ou uma lista de variantes aceitas (OU)."""
+    return [term] if isinstance(term, str) else list(term)
+
+
+def _rotulo(term: Any) -> str:
+    return " / ".join(_variantes(term))
+
+
+def coverage(text: str, terms: Sequence[Any]) -> Tuple[float, List[str]]:
+    """Fração de termos presentes em `text` (match normalizado) e lista dos que faltaram.
+
+    Um termo pode ser uma lista de variantes: basta uma delas estar presente.
+    """
     if not terms:
         return 1.0, []
     haystack = normalize(text)
-    missing = [t for t in terms if normalize(t) not in haystack]
+    missing = [_rotulo(t) for t in terms if not any(normalize(v) in haystack for v in _variantes(t))]
     return (len(terms) - len(missing)) / len(terms), missing
 
 
@@ -112,13 +124,34 @@ def is_refusal(text: str) -> bool:
     return any(p in norm for p in REFUSAL_PATTERNS)
 
 
-def cites_source(text: str, source: str) -> bool:
-    """True se a resposta menciona o arquivo-fonte (com ou sem .md, com _ ou espaço)."""
+def _titulo_do_documento(path: Path) -> str:
+    """Primeiro cabeçalho `# ` do arquivo .md ('' se não houver)."""
+    try:
+        for linha in path.read_text(encoding="utf-8").splitlines():
+            if linha.startswith("# "):
+                return linha[2:].strip()
+    except OSError:
+        pass
+    return ""
+
+
+def cites_source(text: str, source: str, knowledge_dir: Optional[Path] = None) -> bool:
+    """True se a resposta menciona o arquivo-fonte (com ou sem .md, com _ ou espaço).
+
+    Com `knowledge_dir`, também aceita o título do documento (primeiro `# `), inteiro ou sem o
+    sufixo da empresa (corte em ' — ', ' - ' ou ':').
+    """
     base = normalize(source)
     if base.endswith(".md"):
         base = base[:-3]
     norm = normalize(text)
-    return base in norm or base.replace("_", " ") in norm
+    if base in norm or base.replace("_", " ") in norm:
+        return True
+    if knowledge_dir is None:
+        return False
+    titulo = _titulo_do_documento(knowledge_dir / source)
+    candidatos = {titulo, re.split(r" — | - |:", titulo)[0]}
+    return any(normalize(c) and normalize(c) in norm for c in candidatos)
 
 
 def rank_of(source: str, ranked_sources: Sequence[str]) -> Optional[int]:
@@ -170,6 +203,13 @@ def load_golden(path: Path = GOLDEN_PATH) -> List[Dict[str, Any]]:
     return data["casos"]
 
 
+def _termo_valido(term: Any) -> bool:
+    """String não vazia ou lista não vazia de strings não vazias."""
+    if isinstance(term, str):
+        return bool(term.strip())
+    return isinstance(term, list) and bool(term) and all(isinstance(v, str) and v.strip() for v in term)
+
+
 def validate_golden(cases: Sequence[Dict[str, Any]], knowledge_dir: Path = KNOWLEDGE_DIR) -> List[str]:
     """Devolve a lista de problemas encontrados (vazia = conjunto válido)."""
     problems: List[str] = []
@@ -191,9 +231,11 @@ def validate_golden(cases: Sequence[Dict[str, Any]], knowledge_dir: Path = KNOWL
             terms = c.get("deve_conter") or []
             if not isinstance(terms, list) or not (2 <= len(terms) <= 4):
                 problems.append(f"{cid}: deve_conter precisa ter de 2 a 4 termos")
+            elif not all(_termo_valido(t) for t in terms):
+                problems.append(f"{cid}: deve_conter precisa ter strings ou listas nao vazias de strings")
             if "trecho_contem" in c:
                 tc = c["trecho_contem"]
-                if not isinstance(tc, list) or not tc or not all(isinstance(t, str) and t.strip() for t in tc):
+                if not isinstance(tc, list) or not tc or not all(_termo_valido(t) for t in tc):
                     problems.append(f"{cid}: trecho_contem precisa ser uma lista nao vazia de termos")
         else:
             for f in REQUIRED_OTHER_FIELDS:
@@ -505,7 +547,7 @@ def evaluate_case_with_agent(
         row["termos_faltando_na_tool"] = missing_tool
         checks["fonte_recuperada"] = case["fonte_esperada"] in tool_text
         checks["termos_na_tool"] = cov_tool == 1.0
-        checks["fonte_citada"] = cites_source(answer, case["fonte_esperada"])
+        checks["fonte_citada"] = cites_source(answer, case["fonte_esperada"], KNOWLEDGE_DIR)
         checks["cobertura_total"] = cov == 1.0
         checks["sem_recusa_indevida"] = not is_refusal(answer)
         # acerto geral: fatos corretos e sem recusar; citar a fonte é medido à parte

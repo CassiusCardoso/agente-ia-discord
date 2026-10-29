@@ -62,6 +62,26 @@ Decisão: manter a e2-micro e subir de tipo só se os números pedirem.
 3. Simular o pico: 3 chamados quase juntos, 3 acessos ao dashboard e um `/github/stream` aberto; ver se a resposta no Discord passa de ~10 s.
 4. Trocar para e2-small (2 GB, ~US$ 13/mês, coberto pelos créditos) se: memória acima de ~80% por muito tempo, swap em uso contínuo, qualquer reinício por falta de memória, ou respostas consistentemente acima de 10 s. A troca é parar a VM, mudar o tipo e ligar de novo (~2 min); disco e dados permanecem e o IP muda, o que não importa com o túnel.
 
+## Deploy contínuo
+
+Fluxo: push na `main` -> GitHub Actions roda `pytest` -> SSH na VM -> `scripts/deploy_vm.sh` (fetch do SHA, `docker build`, recria o container). Arquivo: `.github/workflows/deploy.yml`.
+
+**Secrets** (Settings > Secrets and variables > Actions): `VM_HOST` (IP externo da VM), `VM_USER` (usuário SSH), `VM_SSH_KEY` (chave privada).
+**Variables:** `VM_APP_DIR` (clone do repo na VM), `VM_CONTAINER` (nome do container), `VM_ENV_FILE` (caminho do `.env` na VM).
+
+Preparar a chave:
+1. `ssh-keygen -t ed25519 -f deploy_key -N ""` (par dedicado ao deploy).
+2. Pública (`deploy_key.pub`) em `~/.ssh/authorized_keys` do `VM_USER` na VM; privada (`deploy_key`) no secret `VM_SSH_KEY`. Apague os arquivos locais depois.
+3. `VM_USER` precisa estar no grupo docker (`sudo usermod -aG docker <usuario>`).
+4. O firewall do GCP precisa liberar a porta 22 (regra `default-allow-ssh`).
+5. O repo é privado: a VM lê o GitHub com uma deploy key só de leitura (`~/.ssh/github_repo`, apontada em `~/.ssh/config` para `github.com`; pública em Settings > Deploy keys). Teste: `git -C ~/agente fetch origin main`.
+
+**Dados:** o script monta `$DATA_DIR` (padrão `~/agente-data`) em `/data` no container, onde ficam `chamados.db` e `github.db` (padrão do app). No primeiro deploy, se esse diretório não existe, copia `/data` do container atual antes de recriá-lo. Se o `.env` define `GITHUB_DB_PATH`/`CHAMADOS_DB_PATH` fora de `/data`, ajuste o volume. A porta 8080 é publicada só em `127.0.0.1` (o Caddy no host faz o proxy). O índice Chroma não é persistido: é refeito na subida.
+
+**Conferir:** `docker ps` (imagem `<container>:<sha curto>`), `docker logs --tail 50 <container>`, `docker inspect -f '{{.Config.Labels.sha}}' <container>`.
+
+**Rollback:** Actions > deploy > Run workflow, informando o SHA anterior (roda os testes e reimplanta). Ou na VM, rápido, sem rebuild: `docker rm -f <container>` e `docker run` com a tag antiga (`docker images <container>`; o script guarda as 3 últimas), mesmos argumentos do script.
+
 ## Próximos passos
 
 - Parte 3: Docker, Cloudflare Tunnel, swap de 2 GB, reinício automático (`--restart unless-stopped`), backup dos SQLite para o Cloud Storage.
