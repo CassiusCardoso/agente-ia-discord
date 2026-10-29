@@ -1,14 +1,10 @@
 """Testes offline da camada de escrita do cliente Jira (chamados)."""
 
-from datetime import datetime, timedelta, timezone
-
 import pytest
 
 from src.config import settings
 from src.integrations.jira_client import ChamadoIssue, JiraError
 from tests.jira_fakes import BASE, fake_client as _client, fake_resp as _resp
-
-BRT = timezone(timedelta(hours=-3))
 
 
 TIPOS = {"issueTypes": [
@@ -73,33 +69,6 @@ def test_criar_chamado_projeto_invalido():
         c.criar_chamado("x; DROP", "t", "d", "j")
 
 
-def test_atualizar_worklog_formato_e_arredondamento():
-    c, s = _client(put=[_resp(200, {"id": "777"})])
-    c.atualizar_worklog("CH-1", "777", 125)
-    assert s.put.call_args.args[0].endswith("/rest/api/3/issue/CH-1/worklog/777")
-    assert s.put.call_args.kwargs["json"] == {"timeSpentSeconds": 120}
-    assert s.put.call_args.kwargs["params"] == {"adjustEstimate": "leave"}
-    c, s = _client(put=[_resp(200)])
-    c.atualizar_worklog("CH-1", "777", 10)
-    assert s.put.call_args.kwargs["json"] == {"timeSpentSeconds": 60}
-
-
-def test_atualizar_worklog_id_invalido_e_key_invalida():
-    c, s = _client()
-    for ruim in ("", "12a", "../1", "1/2"):
-        with pytest.raises(JiraError) as e:
-            c.atualizar_worklog("CH-1", ruim, 60)
-        assert e.value.reason == "Registro de horas inválido."
-    with pytest.raises(JiraError):
-        c.atualizar_worklog("ch-1", "1", 60)
-    s.put.assert_not_called()
-
-
-def test_atualizar_worklog_404():
-    c, _ = _client(put=[_resp(404)])
-    with pytest.raises(JiraError) as e:
-        c.atualizar_worklog("CH-1", "777", 60)
-    assert e.value.reason == "Registro de horas não encontrado no Jira."
 
 
 def _status(cat):
@@ -131,25 +100,6 @@ def test_comentar_adf():
     c, s = _client(post=[_resp(201, {"id": "1"})])
     c.comentar("CH-1", "oi")
     assert s.post.call_args.kwargs["json"]["body"]["type"] == "doc"
-
-
-def test_registrar_worklog_formato_e_arredondamento():
-    c, s = _client(post=[_resp(201, {"id": 777})])
-    ini = datetime(2026, 10, 13, 14, 55, tzinfo=BRT)
-    assert c.registrar_worklog("CH-1", ini, 10, "sessão") == "777"
-    body = s.post.call_args.kwargs["json"]
-    assert body["started"] == "2026-10-13T14:55:00.000-0300"
-    assert body["timeSpentSeconds"] == 60
-    c2, s2 = _client(post=[_resp(201, {"id": "8"})])
-    c2.registrar_worklog("CH-1", ini, 125)
-    assert s2.post.call_args.kwargs["json"]["timeSpentSeconds"] == 120
-    assert "comment" not in s2.post.call_args.kwargs["json"]
-
-
-def test_registrar_worklog_naive_levanta():
-    c, _ = _client()
-    with pytest.raises(ValueError):
-        c.registrar_worklog("CH-1", datetime(2026, 10, 13, 14, 55), 60)
 
 
 def test_buscar_usuario_email_exato_e_fallback():
@@ -184,3 +134,8 @@ def test_erros_de_escrita(status, msg):
     with pytest.raises(JiraError) as e:
         c.comentar("CH-1", "x")
     assert e.value.reason == msg
+
+
+def test_cliente_nao_tem_mais_worklog():
+    c, _ = _client()
+    assert not hasattr(c, "registrar_worklog") and not hasattr(c, "atualizar_worklog")

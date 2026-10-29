@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     jira_url: Optional[str] = Field(default=None, alias="JIRA_URL")
     jira_user_email: Optional[str] = Field(default=None, alias="JIRA_USER_EMAIL")
     jira_api_token: Optional[str] = Field(default=None, alias="JIRA_API_TOKEN")
-    # Chamados (issues de ajuda entre pessoas, com worklog por sessão)
+    # Chamados (issues de ajuda entre pessoas)
     jira_chamados_issue_type: Optional[str] = Field(default=None, alias="JIRA_CHAMADOS_ISSUE_TYPE")
 
     # GitHub Tracker (dashboard ao vivo + /github no Discord)

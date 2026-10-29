@@ -37,7 +37,6 @@ from src.bot.chamados_views import (
     is_chamado_thread,
     register_chamados_commands,
     register_chamados_components,
-    register_chamados_loop,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,7 +128,6 @@ class EnterpriseAIBot(discord.Client):
         """Registra views/itens persistentes do menu Jira e sincroniza os slash commands."""
         register_jira_components(self)
         register_chamados_components(self)
-        register_chamados_loop(self)
         self.add_view(ACMEView())
         # DISCORD_GUILD_ID (opcional): sync no servidor = instantâneo (dev/homologação).
         # Sem ela: sync global (produção; propaga para todos os servidores onde o bot está).
