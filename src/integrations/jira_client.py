@@ -660,45 +660,6 @@ class JiraClient:
             json={"body": _adf(texto)}, ok=(201,),
         )
 
-    def registrar_worklog(
-        self, key: str, inicio: datetime, segundos: int, comentario: Optional[str] = None
-    ) -> str:
-        """Registra uma sessão de trabalho. `inicio` deve ser aware; duração é
-        arredondada ao minuto (mínimo 60s). Retorna o id do worklog."""
-        key = self._validar_issue_key(key)
-        if inicio.tzinfo is None or inicio.utcoffset() is None:
-            raise ValueError("`inicio` precisa ser um datetime com fuso horário.")
-        duracao = max(60, int(round(segundos / 60.0)) * 60)
-        body: dict[str, Any] = {
-            "started": inicio.strftime("%Y-%m-%dT%H:%M:%S.000%z"),
-            "timeSpentSeconds": duracao,
-        }
-        if comentario:
-            body["comment"] = _adf(comentario)
-        data = self._request(
-            "POST", f"/rest/api/3/issue/{key}/worklog", "jira_registrar_worklog",
-            json=body, ok=(201,),
-        )
-        wid = data.get("id")
-        if wid is None:
-            raise JiraError("Jira indisponível no momento.")
-        return str(wid)
-
-    def atualizar_worklog(self, key: str, worklog_id: str, segundos: int) -> None:
-        """Ajusta a duração de um worklog já registrado (arredondada ao minuto, mín. 60s)."""
-        key = self._validar_issue_key(key)
-        wid = str(worklog_id or "")
-        if not wid.isascii() or not wid.isdigit():
-            raise JiraError("Registro de horas inválido.")
-        duracao = max(60, int(round(segundos / 60.0)) * 60)
-        self._request(
-            "PUT", f"/rest/api/3/issue/{key}/worklog/{wid}", "jira_atualizar_worklog",
-            params={"adjustEstimate": "leave"},
-            json={"timeSpentSeconds": duracao},
-            ok=(200,),
-            errors={404: "Registro de horas não encontrado no Jira."},
-        )
-
     def buscar_usuario_por_email(self, email: str) -> Optional[tuple[str, str]]:
         """Retorna (accountId, displayName) ou None se não houver usuário."""
         email = (email or "").strip()
