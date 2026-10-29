@@ -1,6 +1,6 @@
 # agente-discord
 
-Agente ReAct (LangGraph) corporativo no Discord, com RAG local (ChromaDB + ONNX) e Jira Cloud REST v3. Deploy: Railway (Dockerfile/Procfile). Repo: CassiusCardoso/agente-ia-discord (`main`).
+Agente ReAct (LangGraph) corporativo no Discord, com RAG local (ChromaDB + ONNX) e Jira Cloud REST v3. Deploy: VM e2-micro no GCP (container Docker), via GitHub Actions a cada push na `main` (`docs/hospedagem_gcp/README.md`). Repo: CassiusCardoso/agente-ia-discord (`main`).
 
 ## Comandos (PowerShell, usar o venv)
 - Ativar: `.\venv\Scripts\Activate.ps1`
