@@ -7,16 +7,15 @@ Agente ReAct (LangGraph) corporativo no Discord, com RAG local (ChromaDB + ONNX)
 - Bot + web: `.\venv\Scripts\python.exe -m src.bot.runner`
 - So dashboard/API (sem Discord): `.\venv\Scripts\python.exe -m src.bot.web_server` (porta 8080, `/dashboard`)
 - Testes: `.\venv\Scripts\python.exe -m pytest tests/ -v` (um arquivo: `tests/test_security.py`)
-- Reindexar RAG: `.\venv\Scripts\python.exe -m src.rag.preprocess_acme`
 - Inspecionar vetores: `-m src.rag.inspect_vectors --query "texto" --k 3`
 
 ## Estrutura (src/)
 - `agent/graph.py`: grafo ReAct, thread_id isolado por usuario; `prompts.py`: persona
 - `bot/`: `runner.py` (entrypoint), `discord_client.py`, `ui_components.py`, `web_server.py` (aiohttp)
 - `core/`: `llm_factory.py` (Groq -> fallback Gemini), `security.py` (guardrails/PII), `metrics.py`, `cost_tracker.py`
-- `rag/`: `vector_store.py`, `preprocess_acme.py`, `inspect_vectors.py`
+- `rag/`: `vector_store.py`, `inspect_vectors.py`
 - `tools/`: `jira_tools.py`, `policy_tools.py`
-- Dados: `data/curated_knowledge/` (fonte), `chroma_db/` (indice persistido), `docs/arquitetura_rag_acme.md`
+- Dados: `data/demo_knowledge/` (base fictícia), `chroma_db_demo/` (índice gerado, fora do git)
 
 ## Regras
 1. Empresa e sempre "ACME Consultoria"; nunca reintroduzir "Empresa XYZ" ou templates genericos.

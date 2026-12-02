@@ -116,7 +116,7 @@ class Settings(BaseSettings):
         return v
 
     # Trava da base real: com embeddings no Gemini, indexar a base real envia TODOS os documentos
-    # da empresa para a API. Só com autorização explícita (RH), ver docs/apresentacao_rh/PLANO.md.
+    # da empresa para a API. Só com autorização explícita (RH).
     rag_real_autorizado: bool = Field(default=False, alias="RAG_REAL_AUTORIZADO")
 
     def base_real_bloqueada(self) -> bool:

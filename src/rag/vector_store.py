@@ -32,7 +32,7 @@ class BaseRealNaoAutorizada(RuntimeError):
 MSG_BASE_REAL_BLOQUEADA = (
     "Base real bloqueada: com EMBEDDING_PROVIDER=gemini, indexar ou consultar a base real envia "
     "os documentos da empresa para a API do Gemini. Defina RAG_REAL_AUTORIZADO=true só depois da "
-    "autorização (ver docs/apresentacao_rh/PLANO.md), ou use RAG_BASE=demo."
+    "autorização, ou use RAG_BASE=demo."
 )
 
 
@@ -149,9 +149,9 @@ class PolicyVectorStore:
         Se 'force_reload' for True ou se o arquivo estiver em 'reindex_sources',
         os fragmentos antigos são removidos do ChromaDB antes de indexar os novos.
         """
+        _exigir_autorizacao_para(dir_path)
         if not os.path.exists(dir_path):
             raise FileNotFoundError(f"Diretório não encontrado: {dir_path}")
-        _exigir_autorizacao_para(dir_path)
 
         # Mecanismo de controle de duplicidade: checar fontes já indexadas
         existing_data = self.store.get(include=["metadatas"])

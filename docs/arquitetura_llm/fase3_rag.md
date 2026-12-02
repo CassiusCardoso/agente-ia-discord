@@ -129,7 +129,7 @@ O mínimo de erros bruto fica em 0.56-0.58 (1 FP: "teoria da relatividade"). Por
 ## Limitações e próximos passos
 
 - O embedding local é fraco em português e as pontuações se sobrepõem. Próximo passo de maior impacto: **embedding multilíngue** (ex.: multilingual-e5 / paraphrase-multilingual-MiniLM) e recalibrar com o script; ou **re-ranking** com cross-encoder sobre os top-K.
-- **Busca híbrida** (BM25 + vetorial), conforme `docs/arquitetura_rag_acme.md` §6: ajuda em consultas curtas por palavra-chave ("ferias", "home office") que o vetor pontua mal.
+- **Busca híbrida** (BM25 + vetorial): ajuda em consultas curtas por palavra-chave ("ferias", "home office") que o vetor pontua mal.
 - A calibração usa 23 perguntas; ampliar com perguntas reais dos logs/golden set da Fase 5.
 - Não há validação de integridade dos documentos indexados (envenenamento na origem): a defesa é só em runtime.
 

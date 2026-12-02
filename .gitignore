@@ -14,9 +14,10 @@ __pycache__/
 .env
 .env.local
 
-# Banco de dados local / vetorial (mantém chroma_db pré-indexado versionado)
-!chroma_db/
-!chroma_db/**
+# Base real da empresa e índice vetorial (nunca versionar)
+base-docs-empresa/
+data/curated_knowledge/
+chroma_db/
 *.db
 
 # Logs

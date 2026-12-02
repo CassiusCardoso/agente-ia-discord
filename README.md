@@ -45,7 +45,7 @@ O assistente consulta uma de duas bases, escolhida pela variável `RAG_BASE`. Ca
 | `RAG_BASE` | Documentos | Índice Chroma | Golden set |
 |---|---|---|---|
 | `demo` (**padrão**) | `data/demo_knowledge/` (consultoria fictícia "Vértice Tecnologia") | `chroma_db_demo/` (coleção `company_policies_demo`) | `eval/golden_set_demo.json` |
-| `real` | `data/curated_knowledge/` | `chroma_db/` (coleção `company_policies`) | `eval/golden_set.json` |
+| `real` | `data/curated_knowledge/` | `chroma_db/` (coleção `company_policies`) | — (não versionado) |
 
 A base real só é usada com `RAG_BASE=real` explícito. Para indexar a base ativa: `python scripts/ingerir_base.py` (o bot também indexa no startup). Avaliação da busca: `python scripts/eval_agent.py --modo recuperacao` (centésimos de centavo com embeddings no Gemini; grátis com `EMBEDDING_PROVIDER=local`).
 
